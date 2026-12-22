@@ -36,6 +36,8 @@ code{background:#eef3f8;padding:2px 5px;border-radius:5px;word-break:break-all;f
 textarea{width:100%;min-height:90px;padding:10px;border:1px solid #cbd7e2;border-radius:8px;font:inherit}
 .scroll{overflow-x:auto}.awards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:14px}.award{background:linear-gradient(110deg,#071a2e,#1b527f);color:white;border-radius:13px;padding:14px}.award b{display:block;font-size:20px;margin:4px 0}
 @media(max-width:600px){.awards{grid-template-columns:1fr}}
+.fp{display:grid;grid-template-columns:1fr auto auto auto;gap:6px;align-items:center;padding:6px 0;border-bottom:1px solid #e7edf2}.fp button{margin:0;padding:8px 10px;background:#e9eff5;color:#173753;font-size:13px}.fp button.on{background:var(--blue);color:white}
+#fsave{width:100%;padding:14px;margin-top:10px;font-size:16px}
 </style></head><body>
 <header id="hdr"><div class="head"><div class="brand">ECL SEASON 5 <small>EQUINOX CRICKET LEAGUE · LIVE SCORING</small></div><div><span id="sync">Sync: off</span><button class="light" onclick="tab('scoreTab')">Scorer</button><button class="light" onclick="tab('boardTab')">Leaderboard &amp; MVP</button><button class="light" onclick="tab('setupTab')">Match setup</button><button class="light" onclick="newMatch()">New match</button><button class="gold" onclick="window.open(overlayUrl(),'_blank')">Open overlay</button></div></div></header>
 <main id="main">
@@ -57,7 +59,7 @@ textarea{width:100%;min-height:90px;padding:10px;border:1px solid #cbd7e2;border
 <div><div class="card"><h2>Batting card</h2><table><thead><tr><th>Batter</th><th class="num">R</th><th class="num">B</th><th class="num">4s</th><th class="num">6s</th><th class="num">SR</th></tr></thead><tbody id="batrows"></tbody></table></div>
 <div class="card"><h2>Bowling figures</h2><table><thead><tr><th>Bowler</th><th class="num">O</th><th class="num">M</th><th class="num">R</th><th class="num">W</th><th class="num">Wd</th><th class="num">Nb</th><th class="num">Econ</th></tr></thead><tbody id="bowlrows"></tbody></table></div><div class="card"><h2>Innings summary</h2><div id="summary" class="muted">No completed innings.</div></div></div></div></section>
 <section id="setupTab" class="hidden"><div class="card"><h2>Match setup</h2><div class="fields"><div><label for="title">MATCH TITLE</label><input id="title"></div><div><label for="maxovers">OVERS PER INNINGS (CUSTOM)</label><input id="maxovers" type="number" min="1" max="100"></div><div><label for="team1">TEAM 1 (BATTING FIRST)</label><input id="team1"></div><div><label for="team2">TEAM 2</label><input id="team2"></div><div><label for="wk">WICKETS TO ALL OUT</label><input id="wk" type="number" min="1" max="20"></div><div></div><div><label for="squad1">TEAM 1 PLAYERS (ONE PER LINE)</label><textarea id="squad1"></textarea></div><div><label for="squad2">TEAM 2 PLAYERS (ONE PER LINE)</label><textarea id="squad2"></textarea></div><div><label>TEAM 1 ON OVERLAY: SHORT CODE, COLOUR, LOGO</label><div class="fields3"><input id="code1" maxlength="4" placeholder="Auto"><input id="color1" type="color" style="height:42px;padding:3px"><input id="logo1" type="file" accept="image/*" onchange="setLogo(0,this)"></div><button class="light" onclick="clearLogo(0)">Remove logo</button></div><div><label>TEAM 2 ON OVERLAY: SHORT CODE, COLOUR, LOGO</label><div class="fields3"><input id="code2" maxlength="4" placeholder="Auto"><input id="color2" type="color" style="height:42px;padding:3px"><input id="logo2" type="file" accept="image/*" onchange="setLogo(1,this)"></div><button class="light" onclick="clearLogo(1)">Remove logo</button></div><div><label for="dburl">LIVE SYNC URL (FIREBASE REALTIME DATABASE, OPTIONAL)</label><input id="dburl" placeholder="https://your-project-default-rtdb.firebaseio.com"></div><div><label for="mid">OVERLAY CHANNEL ID (SET ONCE, KEEP FOR ALL MATCHES)</label><input id="mid" placeholder="match1"></div></div><div class="actions" style="margin-top:12px"><button class="gold" onclick="applySetup()">Save setup</button><button class="light" onclick="swapTeams()">Swap who bats first</button><button class="red" onclick="resetMatch()">Restart this match</button></div></div>
-<div class="card"><h2>PRISM overlay setup</h2><p class="muted">The overlay background is transparent. Add the URL below as a Browser/Web source in PRISM Live Studio.</p><p><code id="overlayUrl"></code></p><div class="actions"><button class="light" onclick="copyOverlay()">Copy overlay URL</button></div>
+<div class="card"><h2>PRISM overlay setup</h2><p class="muted">The overlay background is transparent. Add the URL below as a Browser/Web source in PRISM Live Studio.</p><p><code id="overlayUrl"></code></p><div class="actions"><button class="light" onclick="copyOverlay()">Copy overlay URL</button><button class="gold" onclick="copyText(viewUrl(),'Live scorecard link copied.')">Copy live scorecard link for viewers</button><button class="gold" onclick="copyText(fantasyUrl(),'Fantasy link copied.')">Copy fantasy league link</button></div>
 <p class="muted"><b>Why live sync is needed:</b> PRISM runs the overlay in its own browser, so it cannot read the scorer's browser storage. Without a sync URL the overlay only updates when it is open in the same browser as the scorer. To make it work across devices:</p>
 <ol class="s"><li>Create a free Firebase project and add a Realtime Database.</li><li>In Rules, allow the <code>ecl</code> path: <code>{"rules":{"ecl":{".read":true,".write":true}}}</code></li><li>Paste the database URL above, pick a hard-to-guess Channel ID, and save. Use the same Channel ID for every match and the overlay link never changes.</li><li>Host this page on HTTPS and use the overlay URL shown above. The sync dot at the top turns green when updates are going through.</li></ol>
 <p class="muted">Anyone who knows the database URL and Channel ID can read or change the scores, so use a hard-to-guess Channel ID.</p></div></section>
@@ -66,9 +68,12 @@ textarea{width:100%;min-height:90px;padding:10px;border:1px solid #cbd7e2;border
 <div class="card"><h2>MVP leaderboard</h2><div class="scroll" id="mvp"></div><p class="muted">Points: 1 per run, +1 per four, +2 per six, +8 for 30 or +16 for 50 in an innings, -2 for a duck. 25 per wicket, +8 for 3 or +16 for 5 in an innings, +12 per maiden, +10 for economy under 6 (minimum 2 overs). Catch 8, stumping 12, run out 10.</p></div>
 <div class="card"><h2>Top run scorers</h2><div class="scroll" id="topbat"></div></div>
 <div class="card"><h2>Top wicket takers</h2><div class="scroll" id="topbowl"></div></div>
+<div class="card"><h2>Fantasy league</h2><div class="scroll" id="fanboard"></div></div>
 <div class="card"><h2>Match results</h2><div class="scroll" id="results"></div></div>
 <div class="card" id="boardTools"><h2>Share and back up</h2><div class="actions"><button class="light" onclick="copyText(boardUrl(),'Leaderboard link copied.')">Copy leaderboard link</button><button class="light" onclick="exportData()">Download backup</button><button class="light" onclick="$('imp').click()">Restore backup</button><input type="file" id="imp" accept=".json" class="hidden" onchange="importData(this)"></div><p class="muted">Only completed matches count. The shared link works on other devices once live sync is set up.</p></div></section>
 </main>
+<section id="fantasy" class="hidden" style="max-width:700px;margin:auto;padding:10px"></section>
+<section id="viewer" class="hidden" style="max-width:700px;margin:auto;padding:10px"></section>
 <section id="overlay" class="hidden"><div class="ttab" id="otitle"></div><div class="ttab" id="oevent"></div><div class="ttab" id="ochase"></div>
 <div class="tbar"><div class="tlogo" id="ologo"></div>
 <div><div class="brow"><span class="bname" id="obat1"></span><span class="bfig" id="ofig1"></span></div><div class="brow"><span class="bname" id="obat2"></span><span class="bfig" id="ofig2"></span></div></div>
@@ -77,7 +82,7 @@ textarea{width:100%;min-height:90px;padding:10px;border:1px solid #cbd7e2;border
 <div id="toast" class="hidden"></div>
 <script>
 /* ---------- state ---------- */
-const CKEY="ecl_s5_cfg",AKEY="ecl_s5_matches",BOARD=new URLSearchParams(location.search).get("board")==="1";
+const CKEY="ecl_s5_cfg",AKEY="ecl_s5_matches",BOARD=new URLSearchParams(location.search).get("board")==="1",VIEW=new URLSearchParams(location.search).get("view")==="1",FANTASY=new URLSearchParams(location.search).get("fantasy")==="1";
 const KEY="ecl_s5_v2",HKEY="ecl_s5_v2_hist",QP=new URLSearchParams(location.search),OVERLAY=QP.get("overlay")==="1";
 const $=id=>document.getElementById(id);
 const esc=x=>String(x==null?"":x).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -89,7 +94,7 @@ function newId(){return"m"+Date.now().toString(36)+Math.random().toString(36).sl
 function fixInn(I){if(!I)return null;const b=blankInn();for(const k in b)if(I[k]==null)I[k]=b[k];I.ex=Object.assign({wd:0,nb:0,b:0,lb:0,pen:0},I.ex);["bat","bowl","fow","over"].forEach(k=>{if(!Array.isArray(I[k]))I[k]=Object.values(I[k]||{})});return I}
 function fixState(d){d.teams=Array.isArray(d.teams)?d.teams:Object.values(d.teams||["Team A","Team B"]);const a=d.innings||[];d.innings=[fixInn(a[0])||blankInn(),fixInn(a[1])];d.result=d.result||"";d.db=d.db||"";d.mid=d.mid||"match1";d.target=d.target==null?null:d.target;d.inn=d.inn||1;d.status=d.status||"LIVE";d.id=d.id||newId();d.no=d.no||1;d.date=d.date||"";d.excluded=!!d.excluded;const q=d.squads||[];d.squads=[0,1].map(i=>Object.values(q[i]||[]));d.brand=defBrand().map((def,i)=>{const x=Object.assign(def,(d.brand||[])[i]);if(!/^#[0-9a-f]{6}$/i.test(x.color))x.color="#1b2470";if(!/^data:image\//.test(x.logo))x.logo="";x.code=String(x.code||"").slice(0,4);return x});return d}
 function load(){try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&s.v===2&&s.innings)return fixState(s)}catch(e){}let c={};try{c=JSON.parse(localStorage.getItem(CKEY))||{}}catch(e){}return fresh(c)}
-let S=load(),H=[];try{H=JSON.parse(localStorage.getItem(HKEY)||"[]")}catch(e){H=[]}
+let S=VIEW||FANTASY?fresh():load(),H=[];try{H=JSON.parse(localStorage.getItem(HKEY)||"[]")}catch(e){H=[]}
 const UI={mod:"N",wk:false};
 const cur=()=>S.innings[S.inn-1];
 const norm=s=>String(s).trim().toLowerCase();
@@ -113,7 +118,7 @@ function ensureBowl(I,n){let x=findBowl(I,n);if(!x){x={n,r:0,w:0,l:0,m:0,wd:0,nb
 
 /* ---------- persistence and sync ---------- */
 let pushTimer=null,pushing=false,dirty=false,retry=null;
-function persist(skip){S.ts=Date.now();try{localStorage.setItem(KEY,JSON.stringify(S));localStorage.setItem(CKEY,JSON.stringify({db:S.db,mid:S.mid}));localStorage.setItem(HKEY,JSON.stringify(H))}catch(e){toast("Could not save on this device. Download a backup.",true)}recordMatch();if(!skip)render();schedulePush()}
+function persist(skip){S.ts=Date.now();if(!started(S))S.startedAt=0;else if(!S.startedAt)S.startedAt=Date.now();try{localStorage.setItem(KEY,JSON.stringify(S));localStorage.setItem(CKEY,JSON.stringify({db:S.db,mid:S.mid}));localStorage.setItem(HKEY,JSON.stringify(H))}catch(e){toast("Could not save on this device. Download a backup.",true)}recordMatch();if(!skip)render();schedulePush()}
 function dbBase(){return(S.db||"").trim().replace(/\/+$/,"")}
 function dbUrl(){return dbBase()+"/ecl/"+encodeURIComponent(S.mid||"match1")+".json"}
 function setSync(st){const e=$("sync");if(!e)return;e.className=st==="ok"?"ok":st==="err"?"err":"";e.textContent=st==="ok"?"Sync: live":st==="err"?"Sync: error, retrying":"Sync: off"}
@@ -238,8 +243,9 @@ function applySetup(stay){
  persist();if(stay!==true){tab("scoreTab")}syncArchive();
 }
 function resetMatch(){if(!confirm("Clear the score of this match and start it again? Teams and players are kept."))return;const k={title:$("title").value.trim()||"ECL Season 5",teams:[$("team1").value.trim()||"Team A",$("team2").value.trim()||"Team B"],max:Math.max(1,Math.floor(Number($("maxovers").value))||10),wk:Math.max(1,Math.floor(Number($("wk").value))||10),db:$("dburl").value.trim(),mid:($("mid").value.trim()||"match1").replace(/[^A-Za-z0-9_-]/g,"-"),id:S.id,no:S.no,brand:S.brand,squads:[readSquad("squad1"),readSquad("squad2")]};S=fresh(k);H=[];resetWicketUI();persist();tab("scoreTab")}
-function copyText(u,ok){if(navigator.clipboard)navigator.clipboard.writeText(u).then(()=>toast(ok),()=>prompt("Copy this link",u));else prompt("Copy this link",u)}
+function copyText(u,ok){if(window.EclApp){EclApp.copy(u);toast(ok);return}if(navigator.clipboard)navigator.clipboard.writeText(u).then(()=>toast(ok),()=>prompt("Copy this link",u));else prompt("Copy this link",u)}
 function copyOverlay(){copyText(overlayUrl(),"Overlay URL copied.")}
+function viewUrl(){return overlayUrl().replace("?overlay=1","?view=1")}
 function boardUrl(){return overlayUrl().replace("?overlay=1","?board=1")}
 
 /* ---------- new match ---------- */
@@ -258,7 +264,7 @@ function recordMatch(){
  const old=ARCH[S.id];
  if(S.status==="COMPLETED"&&!S.excluded){
   if(!S.date)S.date=new Date().toLocaleDateString("en-CA");
-  const rec={id:S.id,no:S.no,date:S.date,title:S.title,teams:S.teams,max:S.max,wk:S.wk,result:S.result,innings:S.innings};
+  const rec={id:S.id,no:S.no,date:S.date,title:S.title,teams:S.teams,max:S.max,wk:S.wk,result:S.result,startedAt:S.startedAt,innings:S.innings};
   if(old&&!old.del&&JSON.stringify(Object.assign({},old,{ts:0}))===JSON.stringify(Object.assign({},rec,{ts:0})))return;
   ARCH[S.id]=JSON.parse(JSON.stringify(Object.assign(rec,{ts:Date.now()})));
  }else{if(!old||old.del)return;ARCH[S.id]={id:S.id,del:true,ts:Date.now()}}
@@ -270,14 +276,87 @@ async function syncArchive(){
  if(!dbBase()||OVERLAY)return;if(syncing){again=true;return}syncing=true;
  try{const r=await fetch(archUrl(),{cache:"no-store"});if(!r.ok)throw 0;const cloud=await r.json()||{};
   for(const id in cloud)if(!ARCH[id]||cloud[id].ts>ARCH[id].ts)ARCH[id]=cloud[id];
-  writeArch();
-  if(!BOARD)for(const id in ARCH)if(!cloud[id]||ARCH[id].ts>cloud[id].ts)await fetch(archUrl(id),{method:"PUT",body:JSON.stringify(ARCH[id])});
+  writeArch();await loadFan();
+  if(!BOARD&&!VIEW)for(const id in ARCH)if(!cloud[id]||ARCH[id].ts>cloud[id].ts)await fetch(archUrl(id),{method:"PUT",body:JSON.stringify(ARCH[id])});
  }catch(e){}
  syncing=false;renderBoard();if(again){again=false;syncArchive()}
 }
 function removeMatch(id){if(!confirm("Remove this match from the leaderboard? This cannot be undone."))return;ARCH[id]={id,del:true,ts:Date.now()};writeArch();if(S.id===id){S.excluded=true;persist()}renderBoard();syncArchive()}
-function exportData(){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify({matches:ARCH})],{type:"application/json"}));a.download="ecl-backup-"+new Date().toLocaleDateString("en-CA")+".json";a.click()}
+function exportData(){if(window.EclApp){EclApp.save("ecl-backup-"+new Date().toLocaleDateString("en-CA")+".json",JSON.stringify({matches:ARCH}));return}const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify({matches:ARCH})],{type:"application/json"}));a.download="ecl-backup-"+new Date().toLocaleDateString("en-CA")+".json";a.click()}
 function importData(el){const f=el.files[0];if(!f)return;f.text().then(t=>{const m=JSON.parse(t).matches;let n=0;for(const id in m)if(/^m[a-z0-9]+$/.test(id)&&(!ARCH[id]||m[id].ts>ARCH[id].ts)){ARCH[id]=m[id];n++}writeArch();renderBoard();syncArchive();toast(n+" match record(s) restored.")}).catch(()=>toast("That file is not a valid backup.",true));el.value=""}
+
+/* ---------- fantasy league ---------- */
+const PICKS=5,MINSIDE=2;let FAN={};
+function started(m){return list_(m.innings).some(I=>I&&(I.legal||I.r||I.w||list_(I.over).length))}
+function fanUrl(path){return dbBase()+"/ecl/"+encodeURIComponent(S.mid||"match1")+"_fantasy"+(path||"")+".json"}
+function fantasyUrl(){return overlayUrl().replace("?overlay=1","?fantasy=1")}
+async function loadFan(){try{const r=await fetch(fanUrl(),{cache:"no-store"});if(r.ok)FAN=await r.json()||{}}catch(e){}}
+/* only picks saved before the first ball count */
+function validPicks(m){return Object.values(FAN[m.id]||{}).filter(e=>e&&e.name&&list_(e.p).length===PICKS&&new Set(list_(e.p).map(norm)).size===PICKS&&(!m.startedAt||e.at<=m.startedAt))}
+function fanPoints(e,st){return list_(e.p).reduce((t,n)=>{const x=st[norm(n)];return t+(x?x.pts:0)*(norm(n)===norm(e.c)?2:norm(n)===norm(e.v)?1.5:1)},0)}
+function fanRank(m){const st=matchStats(m);return validPicks(m).map(e=>({e,pts:fanPoints(e,st)})).sort((a,b)=>b.pts-a.pts)}
+function fanSeason(ms){const T={};ms.forEach(m=>fanRank(m).forEach(({e,pts},i)=>{const t=T[norm(e.name)]||(T[norm(e.name)]={n:e.name,m:0,pts:0,w:0});t.m++;t.pts+=pts;if(i===0&&pts>0)t.w++}));
+ const rows=Object.values(T).sort((a,b)=>b.pts-a.pts).map((t,i)=>[`${i+1}. ${esc(t.n)}`,t.m,t.w,"<b>"+t.pts+"</b>"]);
+ return rows.length?tableHtml(["Manager","Matches","Wins","Points"],rows):'<span class="muted">No fantasy points yet.</span>'}
+
+/* picking screen */
+const ME="ecl_s5_fan";let me={name:"",token:""};try{me=Object.assign(me,JSON.parse(localStorage.getItem(ME)))}catch(e){}
+let draft={match:"",p:[],c:"",v:"",msg:"",editing:false},seasonMatches=[];
+const hexKey=n=>"u"+Array.from(new TextEncoder().encode(norm(n)),b=>b.toString(16).padStart(2,"0")).join("");
+function myEntry(){return me.name?(FAN[S.id]||{})[hexKey(me.name)]:null}
+function fanSide(n){return S.squads[0].some(x=>norm(x)===norm(n))?0:1}
+function fanToggle(n){const i=draft.p.indexOf(n);if(i>=0){draft.p.splice(i,1);if(draft.c===n)draft.c="";if(draft.v===n)draft.v=""}else if(draft.p.length<PICKS)draft.p.push(n);else draft.msg="You already have "+PICKS+" players. Remove one first.";draft.editing=true;renderFantasy()}
+function fanRole(r,n){if(!draft.p.includes(n))return;const o=r==="c"?"v":"c";draft[r]=n;if(draft[o]===n)draft[o]="";draft.editing=true;renderFantasy()}
+async function fanSave(){
+ const name=$("fname").value.trim().replace(/\s+/g," ").slice(0,30),say=t=>{draft.msg=t;renderFantasy()};
+ if(!name)return say("Enter your name.");
+ if(draft.p.length!==PICKS)return say("Pick exactly "+PICKS+" players.");
+ for(const i of[0,1])if(draft.p.filter(n=>fanSide(n)===i).length<MINSIDE)return say("Pick at least "+MINSIDE+" players from "+S.teams[i]+".");
+ if(!draft.c||!draft.v)return say("Choose a captain (C) and a vice captain (VC).");
+ try{
+  const d=await(await fetch(dbUrl(),{cache:"no-store"})).json();
+  if(!d||d.id!==draft.match||started(fixState(d)))return say("Picks are closed for this match.");
+  await loadFan();
+  const k=hexKey(name),old=(FAN[S.id]||{})[k];
+  if(!me.token)me.token=newId();
+  if(old&&old.token!==me.token)return say("That name is already taken for this match. Add your initial.");
+  const body={name,token:me.token,p:draft.p,c:draft.c,v:draft.v,at:{".sv":"timestamp"}};
+  const r=await fetch(fanUrl("/"+encodeURIComponent(S.id)+"/"+k),{method:"PUT",body:JSON.stringify(body)});if(!r.ok)throw 0;
+  me.name=name;try{localStorage.setItem(ME,JSON.stringify(me))}catch(e){}
+  await loadFan();draft.editing=false;say("Team saved. You can change it until the first ball.")
+ }catch(e){say("Could not save. Check your internet and try again.")}
+}
+function renderFantasy(){
+ const box=$("fantasy");if(!viewReady){box.innerHTML='<div class="card">Loading the match. Check your internet connection if this stays for long.</div>';return}
+ if(draft.match!==S.id){draft={match:S.id,p:[],c:"",v:"",msg:"",editing:false}}
+ const mine=myEntry(),locked=started(S),typed=$("fname")?$("fname").value:me.name,typing=document.activeElement&&document.activeElement.id==="fname";
+ if(mine&&!draft.editing){draft.p=list_(mine.p).slice();draft.c=mine.c;draft.v=mine.v}
+ let h=`<div class="hero"><div class="eyebrow">FANTASY LEAGUE · MATCH ${esc(S.no)}</div><div style="font-weight:850;font-size:20px">${esc(S.teams[0])} vs ${esc(S.teams[1])}</div><div class="muted">${locked?esc(S.status)+" · Picks are closed":"Pick "+PICKS+" players. Picks close at the first ball."}</div></div>`;
+ if(!locked){
+  if(S.squads[0].length<MINSIDE||S.squads[1].length<MINSIDE||S.squads[0].length+S.squads[1].length<PICKS)h+='<div class="card">The player lists for this match are not added yet. Please check again shortly.</div>';
+  else{
+   h+=`<div class="card"><label for="fname">YOUR NAME</label><input id="fname" maxlength="30" value="${esc(typed)}"><p class="muted">Selected ${draft.p.length}/${PICKS}. At least ${MINSIDE} from each team. C scores 2x, VC 1.5x.</p>`;
+   [0,1].forEach(i=>{h+=`<h2>${esc(S.teams[i])}</h2>`+S.squads[i].map(n=>{const on=draft.p.includes(n),a=esc(JSON.stringify(n));return`<div class="fp"><span>${esc(n)}</span><button class="${draft.c===n?"on":""}" ${on?"":"disabled"} onclick="fanRole('c',${a})">C</button><button class="${draft.v===n?"on":""}" ${on?"":"disabled"} onclick="fanRole('v',${a})">VC</button><button class="${on?"on":""}" onclick="fanToggle(${a})">${on?"Added":"Add"}</button></div>`}).join("")});
+   h+=`<button class="gold" id="fsave" onclick="fanSave()">${mine?"Update my team":"Save my team"}</button><p><b>${esc(draft.msg)}</b></p></div>`;
+  }
+  h+=`<div class="card"><h2>Teams entered: ${validPicks(S).length}</h2><span class="muted">${validPicks(S).map(e=>esc(e.name)).join(", ")||"Be the first."}</span></div>`;
+ }else{
+  const st=matchStats(S),rank=fanRank(S);
+  h+=`<div class="card"><h2>${S.status==="COMPLETED"?"Match result":"Live fantasy points"}</h2>`+(rank.length?tableHtml(["Manager and team","Points"],rank.map(({e,pts},i)=>[`${i+1}. ${esc(e.name)}${norm(e.name)===norm(me.name)?" (you)":""}<small>${list_(e.p).map(n=>esc(n)+(norm(n)===norm(e.c)?" (C)":norm(n)===norm(e.v)?" (VC)":"")+" "+((st[norm(n)]||{}).pts||0)).join(", ")}</small>`,"<b>"+pts+"</b>"])):'<span class="muted">No teams were entered for this match.</span>')+"</div>";
+ }
+ const all=seasonMatches.filter(m=>m.id!==S.id).concat(S.status==="COMPLETED"?[S]:[]);
+ h+=`<div class="card"><h2>Season standings</h2><div class="scroll">${fanSeason(all)}</div></div>`;
+ box.innerHTML=h;if(typing){const e=$("fname");if(e){e.focus();e.setSelectionRange(e.value.length,e.value.length)}}
+}
+function startFantasy(){
+ S.db=QP.get("db")||"";S.mid=QP.get("m")||"match1";
+ const db_=S.db,mid_=S.mid;$("hdr").querySelector(".head").lastElementChild.classList.add("hidden");$("main").classList.add("hidden");$("fantasy").classList.remove("hidden");
+ let last="",n=0,was="";
+ const poll=async()=>{if(!document.hidden||!viewReady){try{const d=await(await fetch(dbUrl(),{cache:"no-store"})).json();if(d&&d.v===2){S=fixState(d);S.db=db_;S.mid=mid_;await loadFan();
+   const now=d.id+d.status;if(n++%6===0||now!==was){was=now;const a=await(await fetch(archUrl(),{cache:"no-store"})).json()||{};seasonMatches=Object.values(a).filter(m=>!m.del&&m.innings)}
+   const sig=JSON.stringify([d.ts,FAN,seasonMatches.length]);if(sig!==last){last=sig;viewReady=true;renderFantasy()}}}catch(e){}}setTimeout(poll,5000)};
+ renderFantasy();poll()
+}
 
 /* ---------- stats and MVP ---------- */
 const list_=x=>Array.isArray(x)?x:Object.values(x||{});
@@ -315,6 +394,7 @@ function renderBoard(){
  $("mvp").innerHTML=tableHtml(["Player","M","Runs","Wkts","Field","Points"],mvp.slice(0,20).map((p,i)=>[who(p,i),p.m,p.r,p.w,p.ct,"<b>"+p.pts+"</b>"]));
  $("topbat").innerHTML=tableHtml(["Batter","M","R","HS","4s","6s","SR"],bat.slice(0,10).map((p,i)=>[who(p,i),p.m,p.r,p.hs,p.f,p.s,(p.r/p.b*100).toFixed(1)]));
  $("topbowl").innerHTML=tableHtml(["Bowler","M","O","R","W","Econ"],bowl.slice(0,10).map((p,i)=>[who(p,i),p.m,ovr(p.l),p.rc,p.w,rate(p.rc,p.l)]));
+ $("fanboard").innerHTML=fanSeason(ms);
  $("results").innerHTML=tableHtml(BOARD?["Match","Player of the match"]:["Match","Player of the match",""],ms.slice().reverse().map(m=>{const b=potm(m),inn=list_(m.innings);const r=[`Match ${m.no}: ${esc(m.result)}<small>${esc(m.date)} · ${inn.map((x,i)=>x?esc(m.teams[i])+" "+x.r+"/"+x.w:"").join(" · ")}</small>`,b?esc(b.n)+" ("+b.pts+" pts)":"-"];if(!BOARD)r.push(`<button class="light" onclick="removeMatch('${esc(m.id)}')">Remove</button>`);return r}))
 }
 
@@ -354,7 +434,30 @@ function renderOverlay(I){
  const best=S.status==="COMPLETED"?potm(S):null;
  $("ochase").textContent=best?"Player of the match: "+best.n:S.status==="COMPLETED"?"":chaseText(I).replace(/ · RRR .*/,"")
 }
+let viewReady=false,viewSeen=null;
+function renderView(){
+ const box=$("viewer");if(!viewReady){box.innerHTML='<div class="card">Waiting for the live score. Check your internet connection if this stays for long.</div>';return}
+ const I=cur(),bat=S.teams[S.inn-1];
+ let h=`<div class="hero"><div class="eyebrow">MATCH ${esc(S.no)} · ${esc(S.title.toUpperCase())}</div><div style="font-weight:850;font-size:18px">${esc(S.teams[0])} vs ${esc(S.teams[1])}</div><div>${esc(bat)} <span class="score">${I.r}/${I.w}</span> <span class="overs">${ovr(I.legal)} / ${esc(S.max)} overs</span></div><div class="muted">${esc(S.status)} · Run rate ${rate(I.r,I.legal)}</div><div class="chase">${esc(chaseText(I))}</div></div>`;
+ if(S.status==="LIVE"&&I.over.length)h+=`<div class="card"><h2>This over</h2>${I.over.map(x=>`<span class="pill ${x.c==="wicket"?"w":x.c==="boundary"?"b":x.c==="extra"?"x":""}">${esc(x.t)}</span>`).join(" ")}</div>`;
+ S.innings.map((x,i)=>[x,i]).filter(([x,i])=>x&&i<S.inn).reverse().forEach(([x,i])=>{
+  const at=n=>i===S.inn-1&&S.status==="LIVE"&&n===x.striker?" *":"",ex=x.ex;
+  h+=`<div class="card"><h2>${esc(S.teams[i])} ${x.r}/${x.w} (${ovr(x.legal)} ov)</h2><div class="scroll">`
+  +(x.bat.length?tableHtml(["Batter","R","B","4s","6s","SR"],x.bat.map(p=>[`${esc(p.n)}${at(p.n)}<small>${esc(p.out||"not out")}</small>`,p.r,p.b,p.f,p.s,p.b?(p.r/p.b*100).toFixed(1):"-"])):'<span class="muted">Yet to bat.</span>')
+  +`<p class="muted">Extras ${ex.wd+ex.nb+ex.b+ex.lb+ex.pen}</p>`
+  +(x.bowl.length?tableHtml(["Bowler","O","M","R","W","Econ"],x.bowl.map(p=>[esc(p.n),ovr(p.l),p.m,p.r,p.w,rate(p.r,p.l)])):"")+`</div></div>`});
+ box.innerHTML=h+`<p style="text-align:center"><a href="${esc(location.href.replace("?view=1","?board=1"))}">Leaderboard and MVP</a></p>`
+}
+function startView(){
+ const base=(QP.get("db")||"").replace(/\/+$/,""),m=QP.get("m")||"match1";
+ $("hdr").querySelector(".head").lastElementChild.classList.add("hidden");$("main").classList.add("hidden");$("viewer").classList.remove("hidden");
+ const url=base+"/ecl/"+encodeURIComponent(m)+".json";
+ const poll=async()=>{if(!document.hidden||!viewReady)try{const r=await fetch(url,{cache:"no-store"});if(r.ok){const d=await r.json();if(d&&d.v===2&&d.ts!==viewSeen){viewSeen=d.ts;S=fixState(d);viewReady=true;renderView()}}}catch(e){}setTimeout(poll,5000)};
+ renderView();poll()
+}
 function render(){
+ if(FANTASY){renderFantasy();return}
+ if(VIEW){renderView();return}
  const I=cur(),bat=S.teams[S.inn-1],bowl=S.teams[2-S.inn];
  if(OVERLAY){renderOverlay(I);return}
  $("eyebrow").textContent="MATCH "+S.no+" · "+S.title.toUpperCase();
@@ -392,6 +495,8 @@ if(OVERLAY){
  window.addEventListener("storage",e=>{if(e.key===KEY&&e.newValue){try{S=fixState(JSON.parse(e.newValue));render()}catch(x){}}});
  const base=(QP.get("db")||"").replace(/\/+$/,""),m=QP.get("m")||"match1";
  if(base){const url=base+"/ecl/"+encodeURIComponent(m)+".json";const poll=async()=>{try{const r=await fetch(url,{cache:"no-store"});if(r.ok){const d=await r.json();if(d&&d.v===2&&d.ts!==S.ts){S=fixState(d);render()}}}catch(e){}setTimeout(poll,1500)};poll()}
+}else if(FANTASY){startFantasy();
+}else if(VIEW){startView();
 }else if(BOARD){
  S.db=QP.get("db")||S.db;S.mid=QP.get("m")||(QP.get("db")?"match1":S.mid);
  if(QP.get("db"))ARCH={};
@@ -399,5 +504,5 @@ if(OVERLAY){
  writeArch=()=>{if(!QP.get("db"))localStorage.setItem(AKEY,JSON.stringify(ARCH))};
  renderBoard();syncArchive();setInterval(syncArchive,30000);
 }else{fillSetup();fillWtypes();persist();syncArchive()}
-if(!BOARD)render();
+if(!BOARD&&!VIEW&&!FANTASY)render();
 </script></body></html>
