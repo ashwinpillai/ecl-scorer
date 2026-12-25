@@ -66,6 +66,8 @@ textarea{width:100%;min-height:90px;padding:10px;border:1px solid #cbd7e2;border
 .rival{display:flex;align-items:center;text-align:center;font-weight:800}.rival div{flex:1}.rival b{display:block;font-size:40px;color:#173753}.rival i{color:#687d90}
 .spot{display:flex;gap:14px;align-items:center}.spot .face{width:88px;height:88px}.spot b{display:block;font-size:19px}.spot small{color:#687d90}
 .spotstats{display:flex;gap:6px;margin-top:10px}.spotstats div{flex:1;text-align:center;background:#f2f5f9;border-radius:8px;padding:6px 2px;font-size:10px;color:#687d90;font-weight:800}.spotstats b{display:block;font-size:19px;color:#173753}
+#oside{height:14px;line-height:14px;font-size:11px;font-weight:900;letter-spacing:.08em;color:#687d90;white-space:nowrap}
+#sidebox{margin:6px 0}#sidebox p{margin:4px 0;font-size:12px;color:#52677a}#sidebox .two{gap:6px}#sidebox button{margin:0;padding:8px 6px;background:#f2f5f9;color:#173753;border:2px solid transparent;font-size:14px;line-height:1.3}#sidebox button.on{border-color:var(--blue);background:#dfeaf6}#sidebox button small{display:block;font-size:11px;font-weight:400;color:#52677a}
 #duck{position:absolute;bottom:36px;left:0;width:118px;animation:walk 5s linear forwards}
 @keyframes walk{from{transform:translateX(-130px)}to{transform:translateX(1210px)}}
 @keyframes pin{from{opacity:0;transform:translateY(40px)}}@keyframes pop{from{transform:scale(.2);opacity:0}}
@@ -93,7 +95,7 @@ details.typed summary{font-size:12px;color:#52677a;margin:4px 0;cursor:pointer}
 <div class="hero"><div class="eyebrow" id="eyebrow">LIVE MATCH · ECL SEASON 5</div><div id="teams" style="font-weight:850;font-size:18px">Team A vs Team B</div><div><span class="score" id="score">0/0</span> <span class="overs" id="overs">0.0 overs</span></div><div id="heroOver" class="actions"></div><div class="muted" id="meta">Innings 1</div><div class="chase" id="chase"></div></div>
 <div id="banner" class="banner hidden"></div>
 <div class="card" id="scoreCard"><h2>Ball-by-ball scoring</h2><div class="muted" id="innLabel">1st innings</div>
-<div class="players" id="players"></div><div id="next" class="next hidden"></div>
+<div class="players" id="players"></div><div id="next" class="next hidden"></div><div id="sidebox" class="hidden"></div>
 <details class="typed" id="typed"><summary>Type a name instead</summary><div class="fields3" style="margin-top:8px"><div><label for="striker">STRIKER *</label><input id="striker" placeholder="Batter name" autocomplete="off"></div><div><label for="non">NON-STRIKER</label><input id="non" placeholder="Batter name" autocomplete="off"></div><div><label for="bowler">BOWLER</label><input id="bowler" placeholder="Bowler name" autocomplete="off"></div></div>
 </details>
 <datalist id="names"></datalist>
@@ -130,7 +132,7 @@ details.typed summary{font-size:12px;color:#52677a;margin:4px 0;cursor:pointer}
 <div class="tbar"><div class="tlogo" id="ologo"></div>
 <div><div class="brow"><span class="bname" id="obat1"></span><span class="bfig" id="ofig1"></span></div><div class="brow"><span class="bname" id="obat2"></span><span class="bfig" id="ofig2"></span></div></div>
 <div class="tcap"><div class="tcaptop"><div class="tteams" id="oteams"></div><div id="oscore">0/0</div></div><div class="tcapbot" id="orr"></div></div>
-<div class="towl"><div class="towltop"><span id="obowlname"></span><span id="obowlfig"></span><span id="oecon"></span></div><div class="balls" id="oballs"></div></div></div></section>
+<div class="towl"><div class="towltop"><span id="obowlname"></span><span id="obowlfig"></span><span id="oecon"></span></div><div id="oside"></div><div class="balls" id="oballs"></div></div></div></section>
 <nav id="nav" class="hidden"></nav>
 <div id="toast" class="hidden"></div>
 <script>
@@ -453,7 +455,17 @@ function renderNext(){
  box.className="next"+(lost?" warn":"");box.textContent=msg+(list.length?"":" Type the name in the box above.");
  const p=document.createElement("div");p.className="picks";list.forEach(n=>{const b=document.createElement("button");b.textContent=n;b.onclick=()=>pick(field,n);p.appendChild(b)});box.appendChild(p)
 }
+/* which side of the stumps the bowler runs in from; kept per bowler for the innings */
+const isRound=(I,name)=>(I.round||[]).includes(norm(name));
+const sideText=(I,name)=>isRound(I,name)?"ROUND THE WICKET":"OVER THE WICKET";
+function setSide(round){const I=cur();if(!I.bowler||I.done)return;const k=norm(I.bowler);I.round=(I.round||[]).filter(n=>n!==k);if(round)I.round.push(k);persist()}
+function renderSide(){
+ const I=cur(),box=$("sidebox"),show=S.status==="LIVE"&&!I.done&&!!I.bowler;box.classList.toggle("hidden",!show);if(!show)return;
+ const r=isRound(I,I.bowler),btn=(round,title,help)=>`<button class="${r===round?"on":""}" onclick="setSide(${round})">${r===round?"✓ ":""}${title}<small>${help}</small></button>`;
+ box.innerHTML=`<p><b>Which side is ${esc(I.bowler)} bowling from?</b></p><div class="two">${btn(false,"Over the wicket","Bowling arm is next to the stumps (usual)")}${btn(true,"Round the wicket","Bowling arm is away from the stumps")}</div><p>Not sure? Leave it on Over. It does not change the score.</p>`
+}
 function renderControls(){
+ renderSide();
  const live=S.status==="LIVE"&&!cur().done;
  $("mods").innerHTML=MODS.map(([k,t])=>`<button class="${UI.mod===k?"on":""} ${k==="NBB"||k==="NBLB"?"adv":""}" onclick="setMod('${k}')">${t}</button>`).join("");
  const fp=$("fpicks");fp.textContent="";S.squads[2-S.inn].forEach(n=>{const b=document.createElement("button");b.textContent=n;b.className=$("fielder").value===n?"on":"";b.onclick=()=>{$("fielder").value=n;renderControls()};fp.appendChild(b)});
@@ -788,6 +800,7 @@ function renderOverlay(I){
  const chasing=live&&S.inn===2&&S.target!=null,left=ballsLeft(I);
  $("orr").innerHTML="OVERS<b>"+ovr(I.legal)+"/"+S.max+"</b> &nbsp; "+(chasing?"REQ RATE<b>"+(left>0?((S.target-I.r)/(left/6)).toFixed(2):"-")+"</b>":"RUN RATE<b>"+rate(I.r,I.legal)+"</b>");
  const name=I.bowler||I.lastBowler,bo=name?findBowl(I,name):null;
+ $("oside").textContent=live&&I.bowler?sideText(I,I.bowler):"";
  $("obowlname").textContent=name||"";$("obowlfig").textContent=bo?bo.w+"/"+bo.r+" ("+ovr(bo.l)+")":name?"0/0 (0.0)":"";$("oecon").textContent=bo&&bo.l?(bo.r/(bo.l/6)).toFixed(1):"";
  $("oballs").innerHTML=I.over.slice(-9).map(ballHtml).join("")+(live&&!I.overDone?'<span class="ball cur">●</span>':"");
  /* tab above the score: last ball event, or innings/match status */
@@ -825,7 +838,7 @@ const homeHtml=()=>matchOn()?liveHtml():clubHtml();
 let viewReady=false,viewSeen=null;
 function liveHtml(){
  const I=cur(),bat=S.teams[S.inn-1];
- let h=`<div class="hero"><div class="eyebrow">MATCH ${esc(shownNo())} · ${esc(S.title.toUpperCase())}</div><div style="font-weight:850;font-size:18px;margin:4px 0">${badge(0)}${esc(S.teams[0])} vs ${badge(1)}${esc(S.teams[1])}</div><div>${esc(bat)} <span class="score">${I.r}/${I.w}</span> <span class="overs">${ovr(I.legal)} / ${esc(S.max)} overs</span></div><div class="muted">${esc(S.status)} · Run rate ${rate(I.r,I.legal)}</div><div class="chase">${esc(chaseText(I))}</div></div>`;
+ let h=`<div class="hero"><div class="eyebrow">MATCH ${esc(shownNo())} · ${esc(S.title.toUpperCase())}</div><div style="font-weight:850;font-size:18px;margin:4px 0">${badge(0)}${esc(S.teams[0])} vs ${badge(1)}${esc(S.teams[1])}</div><div>${esc(bat)} <span class="score">${I.r}/${I.w}</span> <span class="overs">${ovr(I.legal)} / ${esc(S.max)} overs</span></div><div class="muted">${esc(S.status)} · Run rate ${rate(I.r,I.legal)}${S.status==="LIVE"&&I.bowler?" · "+esc(I.bowler)+" "+sideText(I,I.bowler).toLowerCase():""}</div><div class="chase">${esc(chaseText(I))}</div></div>`;
  if(S.status==="LIVE"&&I.over.length)h+=`<div class="card"><h2>This over</h2>${I.over.map(x=>`<span class="pill ${x.c==="wicket"?"w":x.c==="boundary"?"b":x.c==="extra"?"x":""}">${esc(x.t)}</span>`).join(" ")}</div>`;
  S.innings.map((x,i)=>[x,i]).filter(([x,i])=>x&&i<S.inn).reverse().forEach(([x,i])=>{
   const at=n=>i===S.inn-1&&S.status==="LIVE"&&n===x.striker?" *":"",ex=x.ex;
@@ -843,7 +856,7 @@ function startView(){
  if(base)ARCH={};writeArch=()=>{if(!base)localStorage.setItem(AKEY,JSON.stringify(ARCH))};
  $("boardTools").classList.add("hidden");buildNav([["live","Live"],["matches","Matches"],["stats","Stats"],["fan","Fantasy"]].concat(LOCKED&&!AUTH?[["loginTab","Scorer login"]]:[]));tab(wanted(["live","matches","stats"])||(BOARD?"matches":"live"));let histKey="";
  const url=base+"/ecl/"+encodeURIComponent(m)+".json";
- const poll=async()=>{if(!document.hidden||!viewReady)try{const r=await fetch(url,{cache:"no-store"});if(r.ok){const d=await r.json();if(d&&d.v===2&&d.ts!==viewSeen){viewSeen=d.ts;S=Object.assign(fixState(d),mine);viewReady=true;renderView();if(histKey!==S.id+S.status){histKey=S.id+S.status;syncArchive()}}}}catch(e){}setTimeout(poll,5000)};
+ const poll=async()=>{if(!document.hidden||!viewReady)try{const r=await fetch(url,{cache:"no-store"});setSync(r.ok?"ok":"err");if(r.ok){const d=await r.json();if(d&&d.v===2&&d.ts!==viewSeen){viewSeen=d.ts;S=Object.assign(fixState(d),mine);viewReady=true;renderView();if(histKey!==S.id+S.status){histKey=S.id+S.status;syncArchive()}}}}catch(e){setSync("err")}setTimeout(poll,5000)};
  renderView();poll()
 }
 function render(){
@@ -883,7 +896,7 @@ function render(){
 }
 
 /* only the scoring phone may change the match */
-["addLate","deliver","penalty","swapStrike","undo","finishInn","startSecond","resetMatch","pick","setLogo","clearLogo","applySetup","swapTeams"].forEach(n=>{const fn=window[n];window[n]=function(...args){if(readOnly()){toast("Another phone is scoring. Tap Take over scoring first.",true);return}return fn.apply(this,args)}});
+["setSide","addLate","deliver","penalty","swapStrike","undo","finishInn","startSecond","resetMatch","pick","setLogo","clearLogo","applySetup","swapTeams"].forEach(n=>{const fn=window[n];window[n]=function(...args){if(readOnly()){toast("Another phone is scoring. Tap Take over scoring first.",true);return}return fn.apply(this,args)}});
 
 /* ---------- init ---------- */
 ["striker","non","bowler"].forEach(k=>{const e=$(k);if(e)e.addEventListener("input",ev=>{const I=cur();if(!I.done){I[k]=ev.target.value;persist()}})});
