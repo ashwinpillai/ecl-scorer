@@ -7,10 +7,10 @@
  var mode="both",sent=0;try{var c=localStorage.getItem("ecl_mode");if(valid(c))mode=c}catch(e){}
  var scorer=function(){try{return!!JSON.parse(localStorage.getItem("ecl_s5_auth"))}catch(e){return false}};
  var leaving=false,shown=false;
- /* logins made for umpires and scorers: they score the tournament, never see Friday Blaze, and have no switch */
- var HELPERS=["KOy8ER3vsxODQcT70QSgWCxmQaC2","fGiKpPg1NtXj3dapNP1KDLYMznp2"];
- var uid=function(){try{var t=JSON.parse(localStorage.getItem("ecl_s5_auth")).id.split(".")[1].replace(/-/g,"+").replace(/_/g,"/");return JSON.parse(atob(t)).user_id||""}catch(e){return""}};
- var helper=function(){return HELPERS.indexOf(uid())>=0};
+ /* only the organiser's own login (ashwin) has the switch; every other login is for umpires and scorers, who never see Friday Blaze */
+ var who_=function(){try{return JSON.parse(localStorage.getItem("ecl_s5_auth"))||null}catch(e){return null}};
+ var helper=function(){var a=who_();return!!a&&String(a.email||"").split("@")[0].toLowerCase()!=="ashwin"};
+ var uid=function(){var a=who_();return a?String(a.email||""):""};
  /* where this page must go, or "" to stay. The tournament stream, sponsor and practice pages are never moved */
  var away=function(){
   if(!TOUR&&(mode==="tour"||helper()))return"tournament.html"+(Q.get("overlay")==="1"?"?show=live":"");
