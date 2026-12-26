@@ -219,6 +219,11 @@ function compute(m){
   else if(d<0){st.winner=a.team;st.result="{"+a.team+"} won "+(st.superOn?"the Super Over":"by "+-d+" run"+(d===-1?"":"s"))}
   else{st.tied=true;st.result=st.superOn?"Super Over tied":"Match tied"}
  }
+ /* a powerplay not taken earlier falls on the last over */
+ for(const x of st.inns){
+  const max=maxOvers(x);if(x.sup||x.pp||max<2)continue;
+  if(x.log.some(b=>b.over===max)||x.legal===(max-1)*6&&!x.done&&!st.over&&!st.abandoned)x.pp=max
+ }
  st.maxOvers=maxOvers(I);st.maxWk=maxWk(I);
  return st
 }
@@ -439,19 +444,31 @@ async function startMatch(){
  if(UI.coin&&UI.coin.id===f.id&&UI.coin.flip&&!(tossOf(f.id)||{}).choice){toast("Choose Bat first or Bowl first to finish the toss.",true);return}
  /* two phones must not both start the same match */
  try{const c=await get("/m/"+f.id);if(c&&c.first&&c.owner!==DEVICE){toast("Another phone has already started this match.",true);fullPull=true;sync();return}}catch(e){}
+ delete LINES[f.id];saveLines();
  const old=DATA.m[f.id];
  DATA.m[f.id]={id:f.id,a:f.a,b:f.b,stage:f.stage,overs,doubleFirst:true,squads,fieldOnly,temp,toss:{won,choice},first:choice==="bat"?won:won===f.a?f.b:f.a,events:[],owner:DEVICE,rev:old&&old.rev||0,startedAt:Date.now()};
  touch(DATA.m[f.id])
 }
 const MIN=8;
+/* who is unticked and who is borrowed for a match not started yet. The screen redraws on every sync, so it cannot live only in the boxes */
+const LINES=(()=>{try{return JSON.parse(localStorage.getItem(LS+"_lineup"))||{}}catch(e){return{}}})();
+const lineOf=id=>LINES[id]||(LINES[id]={off:{},add:{},ov:""});
+const saveLines=()=>{try{localStorage.setItem(LS+"_lineup",JSON.stringify(LINES))}catch(e){}};
+const tickBox=(t,n,l,extra,note)=>`<label class="tick${extra?" borrowed":""}"><input type="checkbox" data-t="${t}" ${extra} value="${esc(n)}" ${(l.off[t]||[]).includes(n)?"":"checked"}> ${esc(n)}${note}</label>`;
+const borrowedBox=(t,b,l)=>tickBox(t,b.n,l,'data-temp="1"'+(b.only?' data-field="1"':""),` <small>borrowed${b.only?", fielding only":""}</small>`);
+document.addEventListener("change",e=>{
+ const x=e.target;if(UI.view!=="match"||!x.closest)return;
+ if(x.id==="ov"){lineOf(UI.id).ov=x.value;saveLines();return}
+ if(!x.dataset.t)return;const l=lineOf(UI.id),t=x.dataset.t;
+ l.off[t]=(l.off[t]||[]).filter(n=>n!==x.value).concat(x.checked?[]:[x.value]);saveLines()
+});
 /* players of the four teams not in this match, who are not already borrowed */
 function spare(f,taken){return S().teams.filter(t=>t.id!==f.a&&t.id!==f.b).flatMap(t=>t.players.filter(n=>!taken.includes(n)).map(n=>[n,n+" ("+tname(t.id)+")"]))}
 function borrow(t){
  const n=$("bw_"+t).value;if(!n)return;const only=$("bwf_"+t).value==="field";
  if([...document.querySelectorAll("input[data-temp]")].some(x=>x.value===n)){toast(n+" is already borrowed.",true);return}
- const l=document.createElement("label");l.className="tick borrowed";
- l.innerHTML=`<input type="checkbox" data-t="${t}" data-temp="1" ${only?'data-field="1"':""} value="${esc(n)}" checked> ${esc(n)} <small>borrowed${only?", fielding only":""}</small>`;
- $("list_"+t).appendChild(l);$("bw_"+t).value=""
+ const l=lineOf(UI.id),p={n,only};l.add[t]=(l.add[t]||[]).concat(p);l.off[t]=(l.off[t]||[]).filter(x=>x!==n);saveLines();
+ $("list_"+t).insertAdjacentHTML("beforeend",borrowedBox(t,p,l));$("bw_"+t).value=""
 }
 function setOpener(end,n){UI.pick[end]=n;if(end==="s"&&UI.pick.ns===n)delete UI.pick.ns;render()}
 /* the opener rule never blocks anything: it is raised after the first ball, for the umpire to decide */
@@ -516,7 +533,7 @@ async function resetTournament(){
  if(!AUTH||!confirm("Delete ALL fixtures, scores and fantasy teams of this tournament?\n\nSquads and settings stay. A backup is downloaded first."))return;
  if(!confirm("Last check: delete everything that has been played?"))return;
  try{exportData();await put("/m",null);await put("/head/rev",null);await put("/head/cleared",Date.now());await fetch(FANDB+".json",{method:"PUT",body:"null"});
-  DATA.m={};FAN={};S().fixtures=[];setupChanged();render();toast("Cleared. Make a new draw when you are ready.")
+  DATA.m={};FAN={};for(const k in LINES)delete LINES[k];saveLines();S().fixtures=[];setupChanged();render();toast("Cleared. Make a new draw when you are ready.")
  }catch(e){toast("Could not clear it. Check your internet and try again.",true)}
 }
 function undo(){const m=DATA.m[UI.id];if(!m||!canEdit(m)||!m.events.length)return;if(m.locked){toast("Unlock the result first.",true);return}if(!confirm("Undo the last entry?"))return;m.events.pop();touch(m)}
@@ -606,10 +623,10 @@ function preMatch(f){
  if(!AUTH)return'<div class="card muted">This match has not started.</div>';
  const first=waitingFor(f);
  if(first)return`<div class="card"><h2>Play Match ${first.no} first</h2><p>${esc(tname(first.a))} v ${esc(tname(first.b))} is not finished. Matches are played in order.</p>${btn("Open Match "+first.no,"openMatch","gold wide",first.id)}<p class="muted">To change the order, use the arrows under Fixtures.</p></div>`;
- const pick=t=>`<div class="card"><h2>${logo(t)} ${esc(tname(t))}</h2><p class="muted">Untick anyone who is not playing. At least ${MIN} are needed.</p><div id="list_${t}">${team(t).players.map(p=>`<label class="tick"><input type="checkbox" data-t="${t}" value="${esc(p)}" checked> ${esc(p)}${capt(t,p)}</label>`).join("")||'<p class="muted">Add players in Teams and fixtures first.</p>'}</div><h3>Borrow from another team, this match only</h3><div class="row">${sel("bw_"+t,spare(f,[]),"Choose player")}</div><div class="row">${sel("bwf_"+t,[["full","Bats, bowls and fields"],["field","Fielding only"]])}${btn("Borrow","borrow","light",t)}</div></div>`;
+ const pick=t=>`<div class="card"><h2>${logo(t)} ${esc(tname(t))}</h2><p class="muted">Untick anyone who is not playing. At least ${MIN} are needed.</p><div id="list_${t}">${(team(t).players.map(p=>tickBox(t,p,lineOf(f.id),"",capt(t,p))).join("")||'<p class="muted">Add players in Teams and fixtures first.</p>')+(lineOf(f.id).add[t]||[]).map(b=>borrowedBox(t,b,lineOf(f.id))).join("")}</div><h3>Borrow from another team, this match only</h3><div class="row">${sel("bw_"+t,spare(f,[]),"Choose player")}</div><div class="row">${sel("bwf_"+t,[["full","Bats, bowls and fields"],["field","Fielding only"]])}${btn("Borrow","borrow","light",t)}</div></div>`;
  const notPlayed=`<div class="card"><h3>Match cannot be played?</h3>${btn(esc(tname(f.a))+" wins (walkover)","notPlayed","light wide",f.a)}${btn(esc(tname(f.b))+" wins (walkover)","notPlayed","light wide",f.b)}${btn("Cancel it: one point each","notPlayed","light wide","")}</div>`;
  return pick(f.a)+pick(f.b)+notPlayed+`<div class="card"><h2>Toss</h2><div id="coinbox">${coinHtml(f)}</div><p class="muted">Used a real coin? Just pick here.</p>Won by ${picked(sel("tw",[[f.a,tname(f.a)],[f.b,tname(f.b)]],"Choose team"),(tossOf(f.id)||{}).won)} and chose to ${picked(sel("tc",[["bat","bat"],["bowl","bowl"]]),(tossOf(f.id)||{}).choice)}
- <p>Overs a side <input id="ov" type="number" inputmode="numeric" min="1" value="${f.stage==="final"?6:5}" style="width:80px"></p>${btn("Start match","startMatch","gold wide")}</div>`
+ <p>Overs a side <input id="ov" type="number" inputmode="numeric" min="1" value="${esc(lineOf(f.id).ov||(f.stage==="final"?6:5))}" style="width:80px"></p>${btn("Start match","startMatch","gold wide")}</div>`
 }
 function card(m,s,I){
  const tag=(t,n)=>s.temp[t].includes(n)?" (T)":"";
@@ -657,7 +674,7 @@ function controls(m,f,s){
   return`<div class="card next"><h2>${esc(tname(I.team))}: opening batters</h2>${banned.length?`<p class="warnbox">⚠ opened last match: <b>${esc(banned.join(" and "))}</b>. You can still pick them; the umpire decides.</p>`:""}<h3>1. Who faces the first ball?</h3>${row("s",bats)}${p.s?`<h3>2. Who is at the other end?</h3>${row("ns",bats.filter(n=>n!==p.s))}`:""}${p.s&&p.ns?btn("✔ Start with these two","openers","gold wide big"):""}</div>`
  }
  if(!I.striker||!I.non){const free=bats.filter(p=>p!==I.striker&&p!==I.non&&!I.out[p]);return`<div class="card next"><h2>Next batter</h2><div class="chips">${free.map(p=>btn(esc(p)+tag(I.team,p)+(I.bat[p]&&I.bat[p].out==="retired"?" (retired)":""),"newBatter","light",p)).join("")}</div></div>`}
- if(!I.bowler)return`<div class="card next"><h2>Over ${n+1}: who is bowling?</h2><p class="muted">One over each. Faded names have already bowled.</p>${ppButton(I)}${I.pp===n+1?'<p class="ppbox">POWERPLAY this over</p>':""}<div class="chips">${bowlers.map(p=>btn(esc(p)+tag(I.field,p)+figures(I)(p),"setBowler",bowled(I,p)?"light off":"light",p)).join("")}</div></div>`;
+ if(!I.bowler)return`<div class="card next"><h2>Over ${n+1}: who is bowling?</h2><p class="muted">One over each. Faded names have already bowled.</p>${ppButton(I)}${I.pp===n+1?'<p class="ppbox">POWERPLAY this over</p>':!I.sup&&!I.pp&&n+2===s.maxOvers?'<p class="muted">Last chance to choose the powerplay. If not taken, it is the last over.</p>':""}<div class="chips">${bowlers.map(p=>btn(esc(p)+tag(I.field,p)+figures(I)(p),"setBowler",bowled(I,p)?"light off":"light",p)).join("")}</div></div>`;
  const dbl=!I.sup&&n===0;
  let h=`<div class="card next">${dbl?'<p class="ppbox">FIRST OVER · EVERYTHING COUNTS DOUBLE<br><small>Tap the runs they actually run. A boundary adds nothing by itself.</small></p>':""}${I.pp===n+1?'<p class="ppbox">POWERPLAY · only 5 fielders behind the bowler</p>':""}`;
  h+=`<div class="seg">${TYPES.map(([v,l])=>btn(l,UI.w?"wType":"setType",UI.type===v?"on":"light",v)).join("")}</div>`;
@@ -933,7 +950,7 @@ const RULES=[
  ["Format",["Six teams. League matches, then semi finals (1st v 4th, 2nd v 3rd) and the final.","5 overs a side. The final is 6 overs.","At least 8 players to start a match. A player may be borrowed from a team not in that match, if the captain agrees."]],
  ["Bowling",["One over for each bowler in a match."]],
  ["First over",["Everything counts double: runs, wides and no balls.","Only runs actually run count. A four or six adds nothing by itself."]],
- ["Powerplay",["The fielding team takes one over after the first: only 5 fielders behind the bowler."]],
+ ["Powerplay",["The fielding team takes one over after the first: only 5 fielders behind the bowler.","If it is not taken earlier, the last over is the powerplay."]],
  ["Openers (league only)",["A team's openers should not open its next match. The umpire decides on any penalty."]],
  ["Other",["No LBW.","No free hit.","The umpire may take penalty runs off either team after telling both.","A tied semi final or final goes to a Super Over.","If the Super Over is also tied, the team higher in the league table goes through."]],
  ["Points",["Win 2, tie or no result 1, loss 0.","Level teams are split by net run rate, then by who beat whom."]]];

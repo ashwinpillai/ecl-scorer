@@ -1998,6 +1998,11 @@ function compute(m){
   else if(d<0){st.winner=a.team;st.result="{"+a.team+"} won "+(st.superOn?"the Super Over":"by "+-d+" run"+(d===-1?"":"s"))}
   else{st.tied=true;st.result=st.superOn?"Super Over tied":"Match tied"}
  }
+ /* a powerplay not taken earlier falls on the last over */
+ for(const x of st.inns){
+  const max=maxOvers(x);if(x.sup||x.pp||max<2)continue;
+  if(x.log.some(b=>b.over===max)||x.legal===(max-1)*6&&!x.done&&!st.over&&!st.abandoned)x.pp=max
+ }
  st.maxOvers=maxOvers(I);st.maxWk=maxWk(I);
  return st
 }
