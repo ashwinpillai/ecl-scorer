@@ -349,7 +349,7 @@ async function sync(){
   }
   netOk=true
  }catch(e){netOk=false}
- syncing=false;if(changed)store();chip();if(pulled&&!typing()&&!QP.get("show"))render();if(again){again=false;sync()}
+ syncing=false;if(changed)store();chip();if((pulled||changed&&UI.view==="home")&&!typing()&&!QP.get("show"))render();if(again){again=false;sync()}
 }
 const typing=()=>{const a=document.activeElement;return a&&["INPUT","TEXTAREA","SELECT"].includes(a.tagName)};
 function chip(){
@@ -440,7 +440,7 @@ function ball(ran,boundary){
  const e={k:"ball",type:UI.type,ran,boundary:!!boundary,bowler:I.bowler};UI.type="run";add(e)
 }
 /* a wicket only asks for what that way of getting out needs */
-const HOWS={run:["Bowled","Caught","LBW","Run out","Stumped","Hit wicket","Obstructing the field"],wd:["Run out","Stumped","Hit wicket","Obstructing the field"],nb:["Run out","Obstructing the field"],bye:["Run out","Obstructing the field"],lb:["Run out","Obstructing the field"]};
+const HOWS={run:["Bowled","Caught","Run out","Stumped","Hit wicket","Obstructing the field"],wd:["Run out","Stumped","Hit wicket","Obstructing the field"],nb:["Run out","Obstructing the field"],bye:["Run out","Obstructing the field"],lb:["Run out","Obstructing the field"]};
 const CHOOSE_BATTER=["Run out","Obstructing the field"],ASK_FIELDER={"Caught":"Who took the catch?","Run out":"Who ran him out? (optional)","Stumped":"Who stumped him? (optional)"};
 function wicketStart(){if(!ready())return;UI.w=UI.w?null:{};render()}
 function wHow(how){UI.w={how};render()}
@@ -846,7 +846,7 @@ function afterMatch(m,f,s,edit){
 const nowHM=()=>{const d=new Date;return d.getHours()*60+d.getMinutes()};
 const hm=t=>new Date(t).toLocaleTimeString("en-IN",{hour:"numeric",minute:"2-digit"});
 function clock(){
- const l=fixtures(),played=l.map(f=>DATA.m[f.id]).filter(m=>m&&!m.walk&&m.endedAt&&m.startedAt),done=l.filter(isDone).length;
+ const l=fixtures(),played=l.map(f=>DATA.m[f.id]).filter(m=>m&&!m.walk&&m.endedAt&&m.startedAt&&m.endedAt-m.startedAt<2*3600000),done=l.filter(isDone).length;
  const avg=played.length?played.reduce((n,m)=>n+m.endedAt-m.startedAt,0)/played.length:0,each=Math.max(20*60000,Math.min(90*60000,avg||45*60000));
  const league=leagueFx().length,total=league?Math.max(l.length,league+3):l.length,left=total-done,starts=l.map(f=>DATA.m[f.id]&&DATA.m[f.id].startedAt).filter(Boolean),first=starts.length?Math.min(...starts):0;
  const next=l.find(f=>status(f)==="Scheduled");let late=0;
@@ -865,7 +865,7 @@ const RULES=[
  ["First over",["Everything counts double: runs, wides and no balls.","Only runs actually run count. A four or six adds nothing by itself."]],
  ["Powerplay",["The fielding team takes one over after the first: only 5 fielders behind the bowler."]],
  ["Openers (league only)",["A team's openers should not open its next match. The umpire decides on any penalty."]],
- ["Other",["No free hit.","The umpire may take penalty runs off either team after telling both.","A tied semi final or final goes to a Super Over.","If the Super Over is also tied, the team higher in the league table goes through."]],
+ ["Other",["No LBW.","No free hit.","The umpire may take penalty runs off either team after telling both.","A tied semi final or final goes to a Super Over.","If the Super Over is also tied, the team higher in the league table goes through."]],
  ["Points",["Win 2, tie or no result 1, loss 0.","Level teams are split by net run rate, then by who beat whom."]]];
 const page=(title,body)=>btn("← Home","home","light")+`<h2>${title}</h2>`+body;
 const VIEWS={
@@ -1080,7 +1080,7 @@ function graphic(mode,f){
 function autoMode(f){
  if(champion())return"champion";
  if(!f)return"next";
- const st=status(f);if(st==="Ready")return"toss";if(st==="Live")return"score";if(st==="Innings break")return"scorecard";
+ const st=status(f);if(st==="Ready")return"toss";if(st==="Live")return"score";if(st==="Innings break")return Math.floor(Date.now()/10000)%2?"sponsors":"scorecard";
  const m=DATA.m[f.id],since=Date.now()-(m.endedAt||m.ts);
  if(since<30000)return"score";if(since<90000)return"scorecard";
  return["table","sponsors","next"][Math.floor(Date.now()/20000)%3]

@@ -293,7 +293,7 @@ const rate=(r,l)=>l?(r/(l/6)).toFixed(2):"0.00";
 
 /* ---------- rules ---------- */
 const MODS=[["N","Normal"],["WD","Wide"],["NB","No ball"],["NBB","No ball + bye"],["NBLB","No ball + leg bye"],["B","Bye"],["LB","Leg bye"]];
-const ALLW=["Bowled","Caught","LBW","Stumped","Hit wicket","Run out","Obstructing the field"];
+const ALLW=["Bowled","Caught","Stumped","Hit wicket","Run out","Obstructing the field"];
 const RO=["Run out","Obstructing the field"];                 /* runs count, no bowler credit */
 const CREDIT=["Bowled","Caught","LBW","Stumped","Hit wicket"];  /* credited to the bowler */
 const WK_OK={N:ALLW,WD:["Stumped","Hit wicket"].concat(RO),NB:RO,NBB:RO,NBLB:RO,B:RO,LB:RO};
