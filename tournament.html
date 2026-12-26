@@ -92,6 +92,8 @@ body{padding-bottom:90px}#nav{position:fixed;left:0;right:0;bottom:0;z-index:8;d
 .champshow .faces{flex-wrap:wrap}
 
 .sheet td:last-child{white-space:nowrap}.tv i.face.noface{font-size:20px}.tv .faces i.face.noface{font-size:38px}.tv .aw i.face.noface{font-size:54px}
+
+.bigrow{display:flex;gap:8px;margin:8px 0}.bigrow button{flex:1;min-height:48px}.coin{width:92px;height:92px;margin:14px auto;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fce9ab,#d6a83f);border:5px solid #b4862a;display:flex;align-items:center;justify-content:center;font-size:40px;font-weight:900;color:#66470a;box-shadow:0 6px 14px #0003}.coin.spin{animation:coinflip 1.6s cubic-bezier(.3,.6,.4,1)}@keyframes coinflip{50%{transform:translateY(-34px) rotateY(900deg)}to{transform:rotateY(1800deg)}}.tossline{text-align:center;font-size:16px}
 #nrrsheet{position:fixed;inset:0;z-index:999;background:#000a;display:flex;align-items:flex-end;justify-content:center}
 .nrrbox{width:100%;max-width:480px;max-height:92vh;overflow:auto;background:#10173a;color:#fff;border-radius:18px 18px 0 0;padding:14px;text-align:left}
 .nrrhead{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:19px;margin-bottom:10px}
@@ -409,6 +411,7 @@ async function startMatch(){
   if(on.length<MIN){toast(tname(t)+" has "+on.length+" players. At least "+MIN+" are needed, so borrow "+(MIN-on.length)+".",true);return}
  }
  if(!won){toast("Say who won the toss.",true);return}
+ if(UI.coin&&UI.coin.id===f.id&&UI.coin.flip&&!(tossOf(f.id)||{}).choice){toast("Choose Bat first or Bowl first to finish the toss.",true);return}
  /* two phones must not both start the same match */
  try{const c=await get("/m/"+f.id);if(c&&c.first&&c.owner!==DEVICE){toast("Another phone has already started this match.",true);fullPull=true;sync();return}}catch(e){}
  const old=DATA.m[f.id];
@@ -576,7 +579,7 @@ function preMatch(f){
  if(!AUTH)return'<div class="card muted">This match has not started.</div>';
  const pick=t=>`<div class="card"><h2>${logo(t)} ${esc(tname(t))}</h2><p class="muted">Untick anyone who is not playing. At least ${MIN} are needed.</p><div id="list_${t}">${team(t).players.map(p=>`<label class="tick"><input type="checkbox" data-t="${t}" value="${esc(p)}" checked> ${esc(p)}${capt(t,p)}</label>`).join("")||'<p class="muted">Add players in Teams and fixtures first.</p>'}</div><h3>Borrow from another team, this match only</h3><div class="row">${sel("bw_"+t,spare(f,[]),"Choose player")}</div><div class="row">${sel("bwf_"+t,[["full","Bats, bowls and fields"],["field","Fielding only"]])}${btn("Borrow","borrow","light",t)}</div></div>`;
  const notPlayed=`<div class="card"><h3>Match cannot be played?</h3>${btn(esc(tname(f.a))+" wins (walkover)","notPlayed","light wide",f.a)}${btn(esc(tname(f.b))+" wins (walkover)","notPlayed","light wide",f.b)}${btn("Cancel it: one point each","notPlayed","light wide","")}</div>`;
- return pick(f.a)+pick(f.b)+notPlayed+`<div class="card"><h2>Toss</h2>Won by ${sel("tw",[[f.a,tname(f.a)],[f.b,tname(f.b)]],"Choose team")} and chose to ${sel("tc",[["bat","bat"],["bowl","bowl"]])}
+ return pick(f.a)+pick(f.b)+notPlayed+`<div class="card"><h2>Toss</h2><div id="coinbox">${coinHtml(f)}</div><p class="muted">Used a real coin? Just pick here.</p>Won by ${picked(sel("tw",[[f.a,tname(f.a)],[f.b,tname(f.b)]],"Choose team"),(tossOf(f.id)||{}).won)} and chose to ${picked(sel("tc",[["bat","bat"],["bowl","bowl"]]),(tossOf(f.id)||{}).choice)}
  <p>Overs a side <input id="ov" type="number" inputmode="numeric" min="1" value="${f.stage==="final"?6:5}" style="width:80px"></p>${btn("Start match","startMatch","gold wide")}</div>`
 }
 function card(m,s,I){
@@ -946,7 +949,30 @@ function homeScreen(){
  ${AUTH?`<div class="card"><h2>Backup and export</h2><div class="row">${btn("Download backup","exportData","light")}<label class="filebtn">Restore backup<input type="file" accept=".json" data-change="importData" data-args="[]" hidden></label></div>${btn("Download results (Excel / CSV)","csv","light wide")}</div>
  <a class="link" href="${PRACTICE?location.pathname:"?practice=1"}">${PRACTICE?"Leave practice and go to the real tournament":"Open the practice tournament"}</a>`:""}`
 }
-Object.assign(FNS,{showNrr,saveUmpires,editUmpires,makeDraw,makeKnockouts,setPotm,advance,lock,share,tickDone,copyLink,setScreen,csv});
+/* ---------- the coin, as on Fridays. Only the coin's own box is redrawn, so the players unticked above stay unticked ---------- */
+const tossOf=id=>UI.toss&&UI.toss.id===id?UI.toss:null;
+const picked=(html,v)=>v?html.replace(`value="${esc(v)}"`,`value="${esc(v)}" selected`):html;
+const coinOf=id=>UI.coin&&UI.coin.id===id?UI.coin:{id,caller:0,flip:null};
+function coinHtml(f){
+ const c=coinOf(f.id),x=c.flip,sides=[f.a,f.b],who=i=>esc(tname(sides[i]));
+ if(!x)return`<p class="muted">Who is calling?</p><div class="bigrow">${[0,1].map(i=>btn(who(i),"coinCaller",c.caller===i?"gold":"light",i)).join("")}</div><div class="coin">?</div><p class="tossline">Tap the call to flip the coin.</p><div class="bigrow">${btn("Heads","coinFlip","","Heads")}${btn("Tails","coinFlip","","Tails")}</div>`;
+ if(x.spin)return`<div class="coin spin">?</div><p class="tossline">${who(c.caller)} called <b>${x.call}</b>…</p>`;
+ const t=tossOf(f.id)||{};
+ return`<div class="coin">${x.res[0]}</div><p class="tossline"><b>${x.res}!</b> ${who(x.won)} won the toss.</p><div class="bigrow">${[["bat","Bat first"],["bowl","Bowl first"]].map(([v,l])=>btn(l,"coinChoose",t.choice===v?"gold":"light",v)).join("")}</div>${btn("Toss again","coinAgain","light wide")}`
+}
+const coinDraw=()=>{const el=$("coinbox");if(el&&UI.view==="match")el.innerHTML=coinHtml(fixture(UI.id))};
+const coinSelects=()=>{const t=tossOf(UI.id);if($("tw")){$("tw").value=t&&t.won||"";$("tc").value=t&&t.choice||"bat"}};
+function coinCaller(i){UI.coin={id:UI.id,caller:i,flip:null};coinDraw()}
+function coinFlip(call){
+ const f=fixture(UI.id),c=coinOf(f.id),res=crypto.getRandomValues(new Uint8Array(1))[0]&1?"Heads":"Tails",x={call,res,won:res===call?c.caller:1-c.caller,spin:true};
+ UI.coin={id:f.id,caller:c.caller,flip:x};coinDraw();
+ setTimeout(()=>{if(!UI.coin||UI.coin.flip!==x)return;x.spin=false;UI.toss={id:f.id,won:[f.a,f.b][x.won],choice:""};coinDraw();coinSelects()},1600)
+}
+function coinChoose(v){const t=tossOf(UI.id);if(!t)return;t.choice=v;coinDraw();coinSelects()}
+function coinAgain(){UI.coin={id:UI.id,caller:coinOf(UI.id).caller,flip:null};UI.toss=null;coinDraw();coinSelects()}
+/* picked by hand: remembered if the screen redraws */
+document.addEventListener("change",e=>{if(e.target.id==="tw"||e.target.id==="tc"){UI.toss={id:UI.id,won:$("tw").value,choice:$("tc").value};coinDraw()}});
+Object.assign(FNS,{coinCaller,coinFlip,coinChoose,coinAgain,showNrr,saveUmpires,editUmpires,makeDraw,makeKnockouts,setPotm,advance,lock,share,tickDone,copyLink,setScreen,csv});
 
 /* ---------- tap a net run rate to see how it was worked out ---------- */
 function nrrOpen(name,games){
@@ -1171,7 +1197,7 @@ else if(QP.get("show")==="live")broadcast();
 else if(!AUTH&&!tabAsked&&UI.view==="home"&&!location.hash)location.replace(LIVEPAGE+(pq?"?"+pq:""));
 else{
  if(tabAsked&&["home","fan"].includes(tabAsked))UI.view=tabAsked;
- render();sync();loadFan();if(tabAsked)history.replaceState(null,"",location.pathname+(pq?"?"+pq:""));setInterval(()=>{if(!document.hidden&&UI.view==="fan")loadFan()},8000);setInterval(()=>{if(!document.hidden)sync()},4000);
+ render();sync();loadFan();if(tabAsked)history.replaceState(null,"",location.pathname+(pq?"?"+pq:""));setInterval(()=>{if(!document.hidden&&UI.view==="fan")loadFan()},20000);setInterval(()=>{if(!document.hidden)sync()},4000);
  window.addEventListener("online",sync);document.addEventListener("visibilitychange",()=>{if(!document.hidden)sync()});
  /* two tabs on one phone share what is saved */
  window.addEventListener("storage",e=>{if(e.key!==LS||!e.newValue)return;const d=JSON.parse(e.newValue);d.setup=fixSetup(d.setup);Object.values(d.m).forEach(fixMatch);DATA=d;render()})
