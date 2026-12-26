@@ -919,15 +919,20 @@ async function setScreen(mode){
 
 /* ---------- home ---------- */
 function umpireCard(){
+ const set=list(S().umpires).filter(Boolean);
+ /* typed once for the whole day: after that only one line, with a way to correct a spelling */
+ if(set.length&&!UI.umpEdit)return`<div class="card"><div class="row"><span class="grow">Umpires for all matches: <b>${esc(set.join(" and "))}</b></span>${btn("Change","editUmpires","light")}</div></div>`;
  const u=UI.ump||list(S().umpires),box=i=>`<input aria-label="Umpire ${i+1} name" placeholder="Umpire ${i+1} name" maxlength="30" value="${esc(u[i]||"")}" oninput="umpireType(${i},this.value)">`;
  return`<div class="card"><h2>Match day umpires</h2><p class="muted">Enter once. They show on every match.</p>${box(0)}${box(1)}${btn("Save umpires","saveUmpires","gold wide")}</div>`
 }
 function umpireType(i,v){UI.ump=UI.ump||[0,1].map(x=>list(S().umpires)[x]||"");UI.ump[i]=v}
-function saveUmpires(){if(!UI.ump){toast("Type the umpire names first.",true);return}S().umpires=UI.ump.map(x=>x.trim());UI.ump=null;setupChanged();render();toast("Umpires saved.")}
+function editUmpires(){UI.umpEdit=true;render()}
+function saveUmpires(){const v=(UI.ump||[0,1].map(x=>list(S().umpires)[x]||"")).map(x=>x.trim());if(!v.some(Boolean)){toast("Type the umpire names first.",true);return}S().umpires=v;UI.ump=null;UI.umpEdit=false;setupChanged();render();toast("Umpires saved.")}
 function homeScreen(){
  const s=S(),l=fixtures(),live=l.filter(f=>["Live","Ready","Innings"].includes(status(f).split(" ")[0])),next=l.find(f=>status(f)==="Scheduled"),step=knockoutStep(),c=champion();
  const nav=(icon,label,view)=>btn(`<span>${icon}</span>${label}`,"go","nav",view);
  return`<div class="hero"><h1>${esc(s.name)}</h1><div>${esc(new Date(s.date+"T12:00:00").toLocaleDateString("en-GB",{weekday:"long",day:"numeric",month:"long",year:"numeric"}))} · <a href="${esc(s.map)}">${esc(s.ground)}</a></div><div class="logos">${s.teams.map(t=>logo(t.id,"big")).join("")}</div></div>
+ ${AUTH&&(live[0]||next)?(f=>`<div class="card"><h2>${PRACTICE?"Practice scoring":"Scoring"}</h2>${btn(`🏏 ${live.length?"Continue scoring":"Start scoring"} · Match ${f.no}<br><small>${esc(tname(f.a))} v ${esc(tname(f.b))}</small>`,"openMatch","gold wide big",f.id)}<p class="muted">To score another match, tap it under All matches below.</p></div>`)(live[0]||next):""}
  ${c?`<div class="card champ">${logo(c,"big")}<h2>🏆 Champions: ${esc(tname(c))}</h2></div>`:""}
  <div class="navs">${nav("📊","Table","table")}${nav("🏅","Awards","awards")}${nav("👥","Squads","squads")}${nav("📜","Rules","rules")}${AUTH?nav("📺","Stream","stream")+nav("✅","Checklist","checklist"):""}${nav("⭐","Sponsors","sponsors")}${AUTH?nav("⚙️","Fixtures","setup"):""}</div>
  ${!AUTH?`<div class="card">You can watch here.<details><summary>Scorer or organiser log in</summary><input id="lemail" placeholder="Username" autocomplete="username"><input id="lpass" type="password" placeholder="Password" autocomplete="current-password">${btn("Log in","login","gold wide")}</details></div>`:""}
@@ -941,7 +946,7 @@ function homeScreen(){
  ${AUTH?`<div class="card"><h2>Backup and export</h2><div class="row">${btn("Download backup","exportData","light")}<label class="filebtn">Restore backup<input type="file" accept=".json" data-change="importData" data-args="[]" hidden></label></div>${btn("Download results (Excel / CSV)","csv","light wide")}</div>
  <a class="link" href="${PRACTICE?location.pathname:"?practice=1"}">${PRACTICE?"Leave practice and go to the real tournament":"Open the practice tournament"}</a>`:""}`
 }
-Object.assign(FNS,{showNrr,saveUmpires,makeDraw,makeKnockouts,setPotm,advance,lock,share,tickDone,copyLink,setScreen,csv});
+Object.assign(FNS,{showNrr,saveUmpires,editUmpires,makeDraw,makeKnockouts,setPotm,advance,lock,share,tickDone,copyLink,setScreen,csv});
 
 /* ---------- tap a net run rate to see how it was worked out ---------- */
 function nrrOpen(name,games){
