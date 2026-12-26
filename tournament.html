@@ -297,6 +297,9 @@ const state=id=>DATA.m[id]?compute(DATA.m[id]):null;
 function status(f){const m=DATA.m[f.id];if(!m||!m.first)return"Scheduled";const s=compute(m);if(s.abandoned)return"Abandoned";if(s.over)return"Completed";if(!s.cur.order.length)return s.cur.n===1?"Innings break":"Ready";return"Live"}
 const canEdit=m=>!!AUTH&&(!m||!m.owner||m.owner===DEVICE);
 
+/* matches are played in the order of the fixture list; Fixtures can change that order */
+const waitingFor=f=>fixtures().find(x=>x.no<f.no&&!["Completed","Abandoned"].includes(status(x)));
+
 /* openers of a team in its league match just before this one */
 function lastOpeners(f,t){
  const before=fixtures().filter(x=>x.stage==="league"&&x.no<f.no&&(x.a===t||x.b===t)&&DATA.m[x.id]&&compute(DATA.m[x.id]).openers[t]);
@@ -357,12 +360,20 @@ async function sync(){
   const head=await get("/head")||{};const stamp=head.stamp||0;
   if(head.screen&&!screenDirty&&JSON.stringify(head.screen)!==JSON.stringify(screenNow)){screenNow=head.screen;pulled=true}
   if(!DATA.dirtySetup&&(fullPull||stamp>S().ts)){const s=await get("/setup");if(s&&(stamp>S().ts||(s.ts||0)>S().ts)){DATA.setup=fixSetup(s);changed=pulled=true}}
+  /* drop saved matches that have since been cleared: they started before the last "Clear all",
+     or they were online once and have no number there now */
+  const rev=head.rev||{};
+  for(const id in DATA.m){const l=DATA.m[id],born=Math.max(l.startedAt||l.ts||0,l.restored||0);
+   if(!(head.cleared&&born&&born<head.cleared)&&!(l.sent&&!(id in rev)))continue;
+   if(l.owner===DEVICE&&l.rev!==l.sent)try{localStorage.setItem(LS+"_unsent_"+id,JSON.stringify(l))}catch(e){}
+   delete DATA.m[id];changed=pulled=true}
   let cloud={};
   if(fullPull){cloud=await get("/m")||{};fullPull=false}
   else for(const id in head.rev||{}){const l=DATA.m[id];if(!l||(head.rev[id]!==l.rev&&head.rev[id]!==l.sent))cloud[id]=await get("/m/"+id);if(!cloud[id])delete cloud[id]}
   for(const id in cloud){const c=fixMatch(cloud[id]),l=DATA.m[id];
    if(QP.get("show")){DATA.m[id]=Object.assign(c,{sent:c.rev});continue}
-   if(!l){DATA.m[id]=Object.assign(c,{sent:c.rev});changed=pulled=true}
+   /* the same match number played again after a reset is a different match, whatever its number says */
+   if(!l||(l.sent&&c.startedAt&&l.startedAt&&c.startedAt!==l.startedAt)){DATA.m[id]=Object.assign(c,{sent:c.rev});changed=pulled=true}
    else if(l.owner===DEVICE&&c.owner!==DEVICE&&c.rev>(l.sent||0)&&c.owner){
     /* someone else took over: keep a copy of anything this phone had not sent */
     if(l.rev!==l.sent){localStorage.setItem(LS+"_unsent_"+id,JSON.stringify(l));toast("Another phone took over this match. Balls not yet sent from this phone were kept in a backup.",true)}
@@ -418,6 +429,7 @@ function home(){UI.view="home";UI.menu="";history.replaceState(null,"",location.
 async function startMatch(){
  const f=fixture(UI.id),won=$("tw").value,choice=$("tc").value,overs=Math.max(1,+$("ov").value||5);
  const squads={},fieldOnly={},temp={};
+ if(waitingFor(f)){render();return}
  for(const t of[f.a,f.b]){
   const on=[...document.querySelectorAll(`input[data-t="${t}"]:checked`)];
   squads[t]=on.filter(x=>!x.dataset.field).map(x=>x.value);fieldOnly[t]=on.filter(x=>x.dataset.field).map(x=>x.value);temp[t]=on.filter(x=>x.dataset.temp).map(x=>x.value);
@@ -483,8 +495,10 @@ function wConfirm(ran){
  UI.w=null;UI.type="run";add(e)
 }
 function newBatter(n){add({k:"new",n})}
+/* one over each in an innings: anyone who has bowled a ball, even part of an over, is finished */
+const bowled=(I,n)=>{const b=I.bowl[n];return!!b&&!!(b.l||b.r||b.wd||b.nb)};
 function setBowler(n){
- const s=compute(DATA.m[UI.id]);if(n===s.cur.lastBowler){toast(n+" bowled the last over.",true);return}
+ const s=compute(DATA.m[UI.id]);if(bowled(s.cur,n)){toast(n+" has already bowled an over. One over each.",true);return}
  add({k:"bowler",n})
 }
 /* a team does not turn up, or rain: the match is settled without a ball */
@@ -501,7 +515,7 @@ function playAfterAll(){const m=DATA.m[UI.id];if(!m||!canEdit(m)||m.locked){toas
 async function resetTournament(){
  if(!AUTH||!confirm("Delete ALL fixtures, scores and fantasy teams of this tournament?\n\nSquads and settings stay. A backup is downloaded first."))return;
  if(!confirm("Last check: delete everything that has been played?"))return;
- try{exportData();await put("/m",null);await put("/head/rev",null);await fetch(FANDB+".json",{method:"PUT",body:"null"});
+ try{exportData();await put("/m",null);await put("/head/rev",null);await put("/head/cleared",Date.now());await fetch(FANDB+".json",{method:"PUT",body:"null"});
   DATA.m={};FAN={};S().fixtures=[];setupChanged();render();toast("Cleared. Make a new draw when you are ready.")
  }catch(e){toast("Could not clear it. Check your internet and try again.",true)}
 }
@@ -530,7 +544,7 @@ function playerLeft(t,n){if(confirm(n+" has left and takes no further part for "
 function latePlayer(t,n){if(confirm(n+" joins "+tname(t)+" for this match?")){UI.menu="";add({k:"join",team:t,n})}}
 function changeBowler(n){
  const m=DATA.m[UI.id],I=compute(m).cur;if(!canEdit(m))return;
- if(n===I.lastBowler){toast(n+" bowled the last over.",true);return}
+ if(bowled(I,n)){toast(n+" has already bowled an over. One over each.",true);return}
  if(!confirm("Give this whole over to "+n+" instead of "+I.bowler+"?"))return;
  const over=Math.floor(I.legal/6)+1,ids=new Set(I.log.filter(b=>b.over===over).map(b=>b.id));
  m.events.forEach(e=>{if(ids.has(e.id))e.bowler=n});
@@ -553,7 +567,7 @@ function fixRemove(){
 function exportData(){saveFile("tournament-backup-"+new Date().toISOString().slice(0,16).replace(/:/g,"")+".json",JSON.stringify(DATA),"application/json")}
 function importData(el){
  const f=el.files[0];if(!f||!confirm("Restore this backup over what is on this phone?"))return;
- f.text().then(t=>{const d=JSON.parse(t);DATA.setup=fixSetup(d.setup);DATA.setup.ts=Date.now();DATA.dirtySetup=true;DATA.m=d.m||{};Object.values(DATA.m).forEach(m=>{fixMatch(m);m.owner=DEVICE;m.rev=(m.rev||0)+1000;m.sent=0});store();render();sync();toast("Backup restored.")}).catch(()=>toast("That is not a tournament backup.",true));el.value=""
+ f.text().then(t=>{const d=JSON.parse(t);DATA.setup=fixSetup(d.setup);DATA.setup.ts=Date.now();DATA.dirtySetup=true;DATA.m=d.m||{};Object.values(DATA.m).forEach(m=>{fixMatch(m);m.owner=DEVICE;m.rev=(m.rev||0)+1000;m.sent=0;m.restored=Date.now()});store();render();sync();toast("Backup restored.")}).catch(()=>toast("That is not a tournament backup.",true));el.value=""
 }
 
 /* ---------- screens ---------- */
@@ -590,6 +604,8 @@ function setupScreen(){
 }
 function preMatch(f){
  if(!AUTH)return'<div class="card muted">This match has not started.</div>';
+ const first=waitingFor(f);
+ if(first)return`<div class="card"><h2>Play Match ${first.no} first</h2><p>${esc(tname(first.a))} v ${esc(tname(first.b))} is not finished. Matches are played in order.</p>${btn("Open Match "+first.no,"openMatch","gold wide",first.id)}<p class="muted">To change the order, use the arrows under Fixtures.</p></div>`;
  const pick=t=>`<div class="card"><h2>${logo(t)} ${esc(tname(t))}</h2><p class="muted">Untick anyone who is not playing. At least ${MIN} are needed.</p><div id="list_${t}">${team(t).players.map(p=>`<label class="tick"><input type="checkbox" data-t="${t}" value="${esc(p)}" checked> ${esc(p)}${capt(t,p)}</label>`).join("")||'<p class="muted">Add players in Teams and fixtures first.</p>'}</div><h3>Borrow from another team, this match only</h3><div class="row">${sel("bw_"+t,spare(f,[]),"Choose player")}</div><div class="row">${sel("bwf_"+t,[["full","Bats, bowls and fields"],["field","Fielding only"]])}${btn("Borrow","borrow","light",t)}</div></div>`;
  const notPlayed=`<div class="card"><h3>Match cannot be played?</h3>${btn(esc(tname(f.a))+" wins (walkover)","notPlayed","light wide",f.a)}${btn(esc(tname(f.b))+" wins (walkover)","notPlayed","light wide",f.b)}${btn("Cancel it: one point each","notPlayed","light wide","")}</div>`;
  return pick(f.a)+pick(f.b)+notPlayed+`<div class="card"><h2>Toss</h2><div id="coinbox">${coinHtml(f)}</div><p class="muted">Used a real coin? Just pick here.</p>Won by ${picked(sel("tw",[[f.a,tname(f.a)],[f.b,tname(f.b)]],"Choose team"),(tossOf(f.id)||{}).won)} and chose to ${picked(sel("tc",[["bat","bat"],["bowl","bowl"]]),(tossOf(f.id)||{}).choice)}
@@ -641,7 +657,7 @@ function controls(m,f,s){
   return`<div class="card next"><h2>${esc(tname(I.team))}: opening batters</h2>${banned.length?`<p class="warnbox">⚠ opened last match: <b>${esc(banned.join(" and "))}</b>. You can still pick them; the umpire decides.</p>`:""}<h3>1. Who faces the first ball?</h3>${row("s",bats)}${p.s?`<h3>2. Who is at the other end?</h3>${row("ns",bats.filter(n=>n!==p.s))}`:""}${p.s&&p.ns?btn("✔ Start with these two","openers","gold wide big"):""}</div>`
  }
  if(!I.striker||!I.non){const free=bats.filter(p=>p!==I.striker&&p!==I.non&&!I.out[p]);return`<div class="card next"><h2>Next batter</h2><div class="chips">${free.map(p=>btn(esc(p)+tag(I.team,p)+(I.bat[p]&&I.bat[p].out==="retired"?" (retired)":""),"newBatter","light",p)).join("")}</div></div>`}
- if(!I.bowler)return`<div class="card next"><h2>Over ${n+1}: who is bowling?</h2>${ppButton(I)}${I.pp===n+1?'<p class="ppbox">POWERPLAY this over</p>':""}<div class="chips">${bowlers.map(p=>btn(esc(p)+tag(I.field,p)+figures(I)(p),"setBowler",p===I.lastBowler?"light off":"light",p)).join("")}</div></div>`;
+ if(!I.bowler)return`<div class="card next"><h2>Over ${n+1}: who is bowling?</h2><p class="muted">One over each. Faded names have already bowled.</p>${ppButton(I)}${I.pp===n+1?'<p class="ppbox">POWERPLAY this over</p>':""}<div class="chips">${bowlers.map(p=>btn(esc(p)+tag(I.field,p)+figures(I)(p),"setBowler",bowled(I,p)?"light off":"light",p)).join("")}</div></div>`;
  const dbl=!I.sup&&n===0;
  let h=`<div class="card next">${dbl?'<p class="ppbox">FIRST OVER · EVERYTHING COUNTS DOUBLE<br><small>Tap the runs they actually run. A boundary adds nothing by itself.</small></p>':""}${I.pp===n+1?'<p class="ppbox">POWERPLAY · only 5 fielders behind the bowler</p>':""}`;
  h+=`<div class="seg">${TYPES.map(([v,l])=>btn(l,UI.w?"wType":"setType",UI.type===v?"on":"light",v)).join("")}</div>`;
@@ -672,7 +688,7 @@ function umpireMenu(m,f,s){
   ${found.wicket?btn("He was NOT out","fixNotOut","gold wide"):'<p class="muted">To add a missed wicket, use Undo until you reach that ball.</p>'}${btn("🗑 Remove this ball","fixRemove","light wide")}`,"fix")
  }
  if(u==="pen")return page("Penalty runs",`<h3>Which team loses runs?</h3>${teams("team")}<h3>How many?</h3><div class="chips">${[1,2,3,4,5,6,10].map(r=>btn(String(r),"pick",on(p.runs===r),"runs",r)).join("")}</div><input id="pw" placeholder="Reason (optional)" value="${p.clash?"Opener rule":""}" style="width:100%">${btn("✔ Take the runs off","penaltyNow","red wide")}`,"main");
- if(u==="bowler")return page("Who is really bowling?",names(bowlers.filter(n=>n!==I.bowler),"changeBowler",n=>n===I.lastBowler?"light off":"light",[],figures(I)),"main");
+ if(u==="bowler")return page("Who is really bowling?",names(bowlers.filter(n=>n!==I.bowler),"changeBowler",n=>bowled(I,n)?"light off":"light",[],figures(I)),"main");
  if(u==="retire")return page("Who is retiring?",names([I.striker,I.non].filter(Boolean),"retire",()=>"light"),"main");
  if(u==="end")return page("End innings or abandon",btn("End this innings","endInnings","gold wide")+btn("Abandon the match","abandon","red wide"),"main");
  if(u==="players")return page("Players",tile("🚑 Someone left or is hurt","All-out number goes down","left")+tile("🏃 Someone from the squad arrived","All-out number goes up","late")+tile("🤝 Borrow from another team","For this match only","borrow"),"main");
@@ -896,6 +912,7 @@ function controlCard(){
 }
 const RULES=[
  ["Format",["Six teams. League matches, then semi finals (1st v 4th, 2nd v 3rd) and the final.","5 overs a side. The final is 6 overs.","At least 8 players to start a match. A player may be borrowed from a team not in that match, if the captain agrees."]],
+ ["Bowling",["One over for each bowler in a match."]],
  ["First over",["Everything counts double: runs, wides and no balls.","Only runs actually run count. A four or six adds nothing by itself."]],
  ["Powerplay",["The fielding team takes one over after the first: only 5 fielders behind the bowler."]],
  ["Openers (league only)",["A team's openers should not open its next match. The umpire decides on any penalty."]],

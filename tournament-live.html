@@ -8153,6 +8153,7 @@ async function getJ(p){const r=await fetch(TPATH+p+".json",{cache:"no-store"});i
 async function pull(){
  const head=await getJ("/head")||{},rev=head.rev||{};
  /* everything once in ten minutes; in between only what has a new number. A match that has lost its number was cleared */
+ if(head.cleared!==T.cleared){T.cleared=head.cleared;full=true}
  if(full||Date.now()-lastFull>600000){
   const[st,m]=await Promise.all([getJ("/setup"),getJ("/m")]);
   T.setup=st;T.m={};Object.entries(m||{}).forEach(([k,v])=>{if(v)T.m[k]=fixM(v)});full=false;lastFull=Date.now()
