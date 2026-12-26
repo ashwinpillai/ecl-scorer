@@ -902,8 +902,27 @@ function clock(){
  const next=l.find(f=>status(f)==="Scheduled");let late=0;
  /* times before noon belong to the night that started on the tournament date */
  if(next&&next.time){const[h,m]=next.time.split(":").map(Number),at=new Date(S().date+"T00:00:00").getTime()+((h<12?24:0)+h)*3600000+m*60000,d=Math.round((Date.now()-at)/60000);if(Math.abs(d)<720)late=d}
- const finish=left?Date.now()+left*each:0;
- return{done,total,left,avg,finish,first,late,next,over12:first&&finish&&finish-first>12*3600000}
+ const{finish,onDay}=finishAt(l,avg&&played.length>1?each:SLOT*60000,Date.now());
+ return{done,total,left,avg,finish:left?finish:0,first,late:onDay?late:0,next,over12:onDay&&first&&finish-first>12*3600000}
+}
+/* when the last match should end: the schedule, pushed later only by what has really happened on the day */
+function finishAt(l,each,now){
+ const date=S().date,all=l.filter(f=>f.time);
+ /* knockouts not created yet still take their place at the end */
+ if(l.some(f=>f.stage==="league"))for(const st of["sf1","sf2","final"])if(!l.some(f=>f.stage===st))all.push({id:"_"+st,time:addTime(KOTIME[st],S().koShift||0)});
+ if(!all.length)return{finish:0,onDay:false};
+ all.sort((a,b)=>planAt(date,a.time)-planAt(date,b.time));
+ const onDay=now>planAt(date,all[0].time)-3*3600000&&now<planAt(date,all[all.length-1].time)+8*3600000;
+ let free=0,late=0,finish=0;
+ for(const f of all){
+  const m=DATA.m[f.id],plan=planAt(date,f.time),st=m?status(f):"Scheduled";
+  if(m&&m.walk)continue;
+  const balls=m&&m.first?m.events.filter(e=>e.k==="ball"):[],begun=balls.length?balls[0].at:0,real=begun&&Math.abs(begun-plan)<43200000;
+  if(st==="Completed"||st==="Abandoned"){const end=real?m.endedAt||balls[balls.length-1].at:plan+SLOT*60000;free=end;late=Math.max(0,end-plan-SLOT*60000);finish=Math.max(finish,end);continue}
+  const start=m&&m.first?(real?begun:plan):Math.max(plan+late,free,onDay?now:0);late=Math.max(0,start-plan);
+  free=Math.max(start+each,onDay&&m&&m.first?now:0);finish=Math.max(finish,free)
+ }
+ return{finish,onDay}
 }
 function controlCard(){
  const c=clock();if(!c.total)return"";
