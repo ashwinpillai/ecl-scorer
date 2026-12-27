@@ -191,7 +191,7 @@ function compute(m){
    if(legal){I.legal++;bw.l++}
    const label=(wd?add+"wd":nb?add+"nb":e.type==="bye"?add+"b":e.type==="lb"?add+"lb":String(add));
    I.ov.push({t:e.out?(add?add+"+W":"W"):label,cls:e.out?"w":boundary&&ran===6?"six":boundary&&ran===4?"four":""});
-   I.log.push({id:e.id,type:e.type,ran,wicket:!!e.out,dbl,over:over+1,ball:legal?((I.legal-1)%6)+1:(I.legal%6)+1,bowler,striker,text:(wd?"Wide":nb?"No ball":e.type==="bye"?"Bye":e.type==="lb"?"Leg bye":"")+(wd||nb||e.type!=="run"?" · ":"")+add+" run"+(add===1?"":"s")+(dbl?" (double)":"")+(e.out?" · "+e.out.who+" "+e.out.how:""),score:total(I)+"/"+(I.wk+(e.out?1:0))});
+   I.log.push({id:e.id,type:e.type,ran,wicket:!!e.out,dbl,round:(I.round||[]).includes(bowler),over:over+1,ball:legal?((I.legal-1)%6)+1:(I.legal%6)+1,bowler,striker,text:(wd?"Wide":nb?"No ball":e.type==="bye"?"Bye":e.type==="lb"?"Leg bye":"")+(wd||nb||e.type!=="run"?" · ":"")+add+" run"+(add===1?"":"s")+(dbl?" (double)":"")+(e.out?" · "+e.out.who+" "+e.out.how:""),score:total(I)+"/"+(I.wk+(e.out?1:0))});
    /* a boundary is not run, so the batters only change ends for runs they ran */
    if(!boundary&&ran%2)[I.striker,I.non]=[I.non,I.striker];
    if(e.out){

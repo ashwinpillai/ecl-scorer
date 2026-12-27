@@ -701,7 +701,7 @@ function deliver(n){
   if(norm(I.striker)===norm(out))I.striker="";else if(norm(I.non)===norm(out))I.non="";
   if(lone(I)&&!I.striker){I.striker=I.non;I.non=""}
  }
- logBall(I,[Math.floor((legal?I.legal-1:I.legal)/6),bo.n,st.n,mod,total,bat,isW?wtype:"",outName,isW?I.fow.length&&findBat(I,outName).fielder||"":"",legal?1:0,partner]);
+ logBall(I,[Math.floor((legal?I.legal-1:I.legal)/6),bo.n,st.n,mod,total,bat,isW?wtype:"",outName,isW?I.fow.length&&findBat(I,outName).fielder||"":"",legal?1:0,partner].concat(isRound(I,bo.n)?["","1"]:[]));
  /* end of over */
  if(legal&&I.legal%6===0){if(I.ovRuns===0)bo.m++;I.ovRuns=0;I.lastBowler=I.bowler;I.bowler="";swapNames(I);I.overDone=true}
  const overDone=legal&&I.legal%6===0;
@@ -746,7 +746,7 @@ function retire(slot){
 }
 
 /* ---------- fix an earlier ball ---------- */
-const parseRow=s=>{const[ov,bw,bt,mod,r,bat,how,out,fld,lg,non]=s.split("|");return{ov:+ov,bw,bt,mod,r:+r,bat:+bat,how,out,fld,legal:lg==="1",non}};
+const parseRow=s=>{const[ov,bw,bt,mod,r,bat,how,out,fld,lg,non]=s.split("|");return{ov:+ov,bw,bt,mod,r:+r,bat:+bat,how,out,fld,legal:lg==="1",non,round:s.split("|")[12]==="1"}};
 const tapped=x=>x.mod==="WD"||x.mod.startsWith("NB")?x.r-1:x.r;
 /* plays an innings again from its ball list, with at most one ball changed.
    "was" follows the two batters as first scored, "now" as they should be, so that a changed run also moves the strike for later balls */
@@ -831,7 +831,7 @@ function replay(idx,old,edit){
    now[slot]=mine&&!o.how?(edit.inc||""):"";if(now[slot])used.add(now[slot]);
    settle(now,J.w)
   }
-  logBall(J,[Math.floor((legal?J.legal-1:J.legal)/6),bo.n,facing,mod,total,bat,how,outName,fld,legal?1:0,partner]);
+  logBall(J,[Math.floor((legal?J.legal-1:J.legal)/6),bo.n,facing,mod,total,bat,how,outName,fld,legal?1:0,partner].concat(o.round?["","1"]:[]));
   if(o.legal&&wasLegal%6===0)rotate(was,wasW);
   if(legal&&J.legal%6===0){if(J.ovRuns===0)bo.m++;J.ovRuns=0;J.lastBowler=bo.n;rotate(now,J.w);J.overDone=true}
   if(i<rows.length-1&&(J.w>=limit||J.legal>=S.max*6||idx===1&&S.inn===2&&S.target!=null&&J.r>=S.target&&edit))early=true
@@ -1065,7 +1065,7 @@ function renderCard(){renderCentre()}
 function logBall(I,o){(I.log||(I.log=[])).push(o.map(x=>String(x==null?"":x).replace(/\|/g,"/")).join("|"))}
 function balls(I){
  let r=0,w=0,legal=0;
- return list_(I&&I.log).filter(s=>s.split("|")[3]!=="RT").map(s=>{const[ov,bw,bt,mod,n,bat,how,out,fld,lg,pr,nob]=s.split("|"),x={ov:+ov,bw,bt,mod,r:+n,bat:+bat,how,out,fld,legal:lg==="1"};
+ return list_(I&&I.log).filter(s=>s.split("|")[3]!=="RT").map(s=>{const[ov,bw,bt,mod,n,bat,how,out,fld,lg,pr,nob]=s.split("|"),x={ov:+ov,bw,bt,mod,r:+n,bat:+bat,how,out,fld,legal:lg==="1",round:s.split("|")[12]==="1"};
   r+=x.r;if(x.how)w++;if(x.legal)legal++;x.score=r+"/"+w;x.total=r;x.wkts=w;x.done=legal;
   x.no=x.ov+"."+(x.legal?(legal-1)%6+1:legal%6+1);
   x.nob=nob==="1"||nob==="2";x.dbl=nob==="2";x.kind=x.how?"W":x.nob?"":x.bat===6?"6":x.bat===4||((x.mod==="B"||x.mod==="LB")&&x.r===4)?"4":"";
@@ -1382,7 +1382,7 @@ window.addEventListener("popstate",()=>{if(MC.id&&MC.player&&history.state&&hist
 function mcSet(k,v){MC[k]=v;if(k==="tab"||k==="inn")MC.over=null;renderCentre(k==="tab"||k==="over")}
 const chip=(k,v,label,on)=>`<button class="${on?"on":""}" onclick="mcSet('${k}',${typeof v==="string"?"'"+v+"'":v})">${esc(label)}</button>`;
 const ballPill=x=>`<span class="pill ${x.cls}">${esc(x.label)}</span>`;
-const sayRow=x=>(MC.tab==="Commentary"&&x.post||"")+`<div class="say"><div><b>${x.no}</b>${ballPill(x)}</div><p><b>${esc(x.bw)} to ${esc(x.bt)}</b> · ${esc(x.text)}${x.how?` <small>${esc(x.out)} is out. ${x.score}</small>`:""}</p></div>`+(MC.tab==="Commentary"&&x.pre||"");
+const sayRow=x=>(MC.tab==="Commentary"&&x.post||"")+`<div class="say"><div><b>${x.no}</b>${ballPill(x)}</div><p><b>${esc(x.bw)} to ${esc(x.bt)}</b>${x.mod==="P"?"":x.round?", round the wicket":", over the wicket"} · ${esc(x.text)}${x.how?` <small>${esc(x.out)} is out. ${x.score}</small>`:""}</p></div>`+(MC.tab==="Commentary"&&x.pre||"");
 const NOLOG='<div class="card"><p class="muted">Ball by ball was not recorded for this match. It is saved for matches scored from now on.</p></div>';
 function teamSheet(m,i){
  const inn=list_(m.innings),names=[],add=n=>{if(n&&!names.some(x=>norm(x)===norm(n)))names.push(n)};
@@ -2178,7 +2178,7 @@ function compute(m){
    if(legal){I.legal++;bw.l++}
    const label=(wd?add+"wd":nb?add+"nb":e.type==="bye"?add+"b":e.type==="lb"?add+"lb":String(add));
    I.ov.push({t:e.out?(add?add+"+W":"W"):label,cls:e.out?"w":boundary&&ran===6?"six":boundary&&ran===4?"four":""});
-   I.log.push({id:e.id,type:e.type,ran,wicket:!!e.out,dbl,over:over+1,ball:legal?((I.legal-1)%6)+1:(I.legal%6)+1,bowler,striker,text:(wd?"Wide":nb?"No ball":e.type==="bye"?"Bye":e.type==="lb"?"Leg bye":"")+(wd||nb||e.type!=="run"?" · ":"")+add+" run"+(add===1?"":"s")+(dbl?" (double)":"")+(e.out?" · "+e.out.who+" "+e.out.how:""),score:total(I)+"/"+(I.wk+(e.out?1:0))});
+   I.log.push({id:e.id,type:e.type,ran,wicket:!!e.out,dbl,round:(I.round||[]).includes(bowler),over:over+1,ball:legal?((I.legal-1)%6)+1:(I.legal%6)+1,bowler,striker,text:(wd?"Wide":nb?"No ball":e.type==="bye"?"Bye":e.type==="lb"?"Leg bye":"")+(wd||nb||e.type!=="run"?" · ":"")+add+" run"+(add===1?"":"s")+(dbl?" (double)":"")+(e.out?" · "+e.out.who+" "+e.out.how:""),score:total(I)+"/"+(I.wk+(e.out?1:0))});
    /* a boundary is not run, so the batters only change ends for runs they ran */
    if(!boundary&&ran%2)[I.striker,I.non]=[I.non,I.striker];
    if(e.out){
@@ -8285,7 +8285,7 @@ function innOf(m,s,I,isSup){
   const e=at[l.id]||{},isL=l.type!=="wd"&&l.type!=="nb",x=l.dbl?2:1,pen=l.type==="wd"||l.type==="nb"?1:0,total=(pen+(e.ran||0))*x;
   const mod={wd:"WD",nb:"NB",bye:"B",lb:"LB",run:"N"}[l.type],bat=l.type==="run"||l.type==="nb"?(e.ran||0)*x:0,real=!!e.boundary&&!l.dbl,flag=l.dbl?2:real?0:1;
   const over=Math.floor(legal/6);
-  rows.push([over,l.bowler,l.striker,mod,total,bat,e.out?e.out.how:"",e.out?e.out.who:"",e.out&&e.out.fielder||"",isL?1:0,"",flag]);
+  rows.push([over,l.bowler,l.striker,mod,total,bat,e.out?e.out.how:"",e.out?e.out.who:"",e.out&&e.out.fielder||"",isL?1:0,"",flag,l.round?1:""]);
   const t=e.out?(mod==="N"?(total?total+"W":"W"):"+W"):mod==="N"?String(total):mod==="WD"?(total===1?"Wd":total+"Wd"):mod==="NB"?(bat?"Nb+"+bat:"Nb"):mod==="B"?total+"B":total+"LB";
   const label=e.out&&mod!=="N"?(mod==="WD"?"Wd+W":mod==="NB"?"Nb+W":total+mod+"+W"):t;
   (chunk[over]||(chunk[over]=[])).push({t:label,c:e.out?"wicket":real&&(e.ran===4||e.ran===6)?"boundary":mod!=="N"?"extra":""});
@@ -8401,7 +8401,7 @@ const overlayFriday=renderOverlay;
 renderOverlay=I=>{
  overlayFriday(I);
  const live=S.status==="LIVE"&&!I.done,n=Math.floor(I.legal/6);
- const rnd=live&&I.bowler&&isRound(I,I.bowler)?" · ROUND":"";
+ const rnd=live&&I.bowler?" · "+sideText(I,I.bowler):"";
  if(live&&S.dblFirst&&n===0&&!I.overDone)$("oside").textContent="FIRST OVER · DOUBLE RUNS"+rnd;
  else if(live&&S.ppOver)$("oside").textContent="POWERPLAY"+rnd;
 };
