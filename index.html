@@ -526,7 +526,7 @@ function snap(){H.push(JSON.stringify(S));if(H.length>60)H.shift()}
 function swapNames(I){if(lone(I)&&(!I.striker||!I.non))return;const a=I.striker;I.striker=I.non;I.non=a}
 function ballsLeft(I){return S.max*6-I.legal}
 function chaseText(I){if(S.status==="COMPLETED")return S.result;if(S.status==="INNINGS BREAK")return"Target "+S.target;if(S.inn===2&&S.target!=null){const need=S.target-I.r,left=ballsLeft(I);return"Target "+S.target+" · Need "+Math.max(need,0)+" off "+left+" ball"+(left===1?"":"s")+(left>0?" · RRR "+(need/(left/6)).toFixed(2):"")}return""}
-function calcResult(){const a=S.innings[0],b=S.innings[1],t=S.teams;if(S.so)return b.r>=S.target?t[1]+" won the Super Over":b.r===a.r?"Super Over tied":t[0]+" won the Super Over";if(b.r>=S.target){const wl=wkLimit(1)-b.w,left=S.max*6-b.legal;return t[1]+" won by "+wl+" wicket"+(wl===1?"":"s")+(left>0?" ("+left+" ball"+(left===1?"":"s")+" left)":"")}if(b.r===a.r)return"Match tied";const d=a.r-b.r;return t[0]+" won by "+d+" run"+(d===1?"":"s")}
+function calcResult(){const a=S.innings[0],b=S.innings[1],t=S.teams;if(S.so)return b.r>=S.target?t[1]+" won the Super Over":b.r===a.r?"Super Over tied":t[0]+" won the Super Over";if(b.r>=S.target){const wl=Math.max(1,wkLimit(1)-b.w),left=S.max*6-b.legal;return t[1]+" won by "+wl+" wicket"+(wl===1?"":"s")+(left>0?" ("+left+" ball"+(left===1?"":"s")+" left)":"")}if(b.r===a.r)return"Match tied";const d=a.r-b.r;return t[0]+" won by "+d+" run"+(d===1?"":"s")}
 function endInnings(reason){const I=cur();I.done=true;I.reason=reason;if(S.inn===1){S.target=I.r+1;S.status="INNINGS BREAK"}else{S.status="COMPLETED";S.result=calcResult()}}
 function wkLimit(i){const n=sideSize(i);return n>1?(S.lms&&S.wk>=n-1?n:Math.min(S.wk,n-1)):S.wk}
 function checkEnd(I){let e="";if(I.w>=wkLimit(S.inn-1))e="All out";else if(I.legal>=S.max*6)e="Overs complete";else if(S.inn===2&&I.r>=S.target)e="Target reached";if(e)endInnings(e)}
@@ -565,7 +565,7 @@ function deliver(n){
  const cls=isW?"wicket":(bat===4||bat===6)?"boundary":mod!=="N"?"extra":"";
  I.over.push({t:label,c:cls});
  /* who is out must be read before strike changes */
- const outName=isW?(ro&&$("outwho").value==="non"?I.non:I.striker):"";
+ const outName=isW?(ro&&I.non&&$("outwho").value==="non"?I.non:I.striker):"";
  /* strike rotation on runs completed */
  if(n%2===1)swapNames(I);
  /* wicket */
@@ -649,13 +649,13 @@ function replay(idx,old,edit){
   }
   if(o.mod==="RT"){
    let k=was.indexOf(o.out);if(k<0)k=was.indexOf("")>=0?was.indexOf(""):0;
-   const name=now[k]||o.out;ensureBat(J,name).ret=true;was[k]="";now[k]="";
+   const j=now.indexOf(o.out)>=0?now.indexOf(o.out):k,name=now[j]||o.out;ensureBat(J,name).ret=true;was[k]="";now[j]="";
    logBall(J,[Math.floor(J.legal/6),o.bw,name,"RT",0,0,"",name,"",0]);pairs.push(now.slice());continue
   }
   /* who was at each end when this ball was first scored */
   if(both){
    if((o.non&&was[0]===o.non)||was[1]===o.bt){flip(was);flip(now)}
-   [o.bt,o.non].forEach((name,k)=>{if(!name||was[k]===name)return;const replaced=was[k]!=="";was[k]=name;if(replaced||!now[k])now[k]=name})
+   [o.bt,o.non].forEach((name,k)=>{if(!name||was[k]===name)return;const replaced=was[k]!=="";was[k]=name;if(replaced||!now[k])now[k]=name;else if(!now[1-k]&&!now.includes(name))now[1-k]=name})
   }else{
   if(was[0]!==o.bt){
    if(was[1]===o.bt){flip(was);flip(now)}
@@ -668,6 +668,7 @@ function replay(idx,old,edit){
   if(!now[0]){if(now[1]&&alone(J.w))settle(now,J.w);else if(edit&&i>edit.i)return{error:"Choose who came in after this wicket."};else now[0]=o.bt}
   if(mine&&edit.swap&&now[1])flip(now);
   now.forEach(x=>x&&back(x));
+  if(edit){const gone=now.find(x=>x&&isOut(J,x));if(gone)return{error:gone+" is already out at this point, so this change does not fit. Use Undo instead."}}
   pairs.push(now.slice());
   const mod=mine?edit.mod:o.mod,how=mine?edit.how:o.how,ro=RO.includes(how);
   const k=mine?(how&&!ro?0:edit.n):tapped(o);
@@ -701,6 +702,7 @@ function replay(idx,old,edit){
    if(J.w>=limit)return{error:"That would be one wicket too many."};
    let slot=oldSlot;
    if(mine){const picked=ro&&edit.who===1?before[1]:before[0];slot=now.indexOf(picked)}
+   else if(ro&&now.indexOf(o.out)>=0)slot=now.indexOf(o.out);
    if(slot<0)slot=0;
    outName=now[slot];if(!outName)return{error:"There is no batter at that end to give out."};
    fld=["Caught","Stumped","Run out"].includes(how)?(mine?edit.fld:o.fld):"";
@@ -720,6 +722,7 @@ function replay(idx,old,edit){
  picked.forEach((name,k)=>{if(!name||was.includes(name))return;const h=was[k]===""?k:was.indexOf("");if(h>=0){was[h]=name;if(!now[h])now[h]=name}});
  if(picked[0]&&picked[0]===was[1]&&was[0]){flip(was);flip(now)}
  settle(now,J.w);
+ if(edit){const gone=now.find(x=>x&&isOut(J,x));if(gone)return{error:gone+" would be out and still batting. Check who was out, or use Undo."}}
  J.striker=now[0];J.non=now[1];
  const tail=rows.length?parseRow(J.log[J.log.length-1]):null;
  if(J.overDone)J.bowler=old.bowler&&old.bowler!==J.lastBowler&&!old.overDone?"":old.overDone?old.bowler:"";
@@ -805,7 +808,7 @@ function superWinners(){const out={};finished().filter(m=>m.so&&!m.nr).sort((a,b
 function setMod(m){UI.mod=m;fillWtypes();renderControls()}
 function toggleW(){UI.wk=!UI.wk;renderControls()}
 function fillWtypes(){const sel=$("wtype"),prev=sel.value,ok=WK_OK[UI.mod];sel.innerHTML=ok.map(x=>`<option>${x}</option>`).join("");if(ok.includes(prev))sel.value=prev;wChange()}
-function wChange(){const t=$("wtype").value;$("whoBox").classList.toggle("hidden",!RO.includes(t));$("fldBox").classList.toggle("hidden",!["Caught","Stumped","Run out"].includes(t));$("wrunsBox").classList.toggle("hidden",!RO.includes(t))}
+function wChange(){const t=$("wtype").value;const two=!!(cur()&&cur().non);if(!two)$("outwho").value="str";$("whoBox").classList.toggle("hidden",!RO.includes(t)||!two);$("fldBox").classList.toggle("hidden",!["Caught","Stumped","Run out"].includes(t));$("wrunsBox").classList.toggle("hidden",!RO.includes(t))}
 function resetWicketUI(){UI.choose="";UI.mod="N";UI.wk=false;$("fielder").value="";$("outwho").value="str";$("wruns").value="0";$("wtype").innerHTML="";fillWtypes()}
 function recordWicket(){deliver(RO.includes($("wtype").value)?Number($("wruns").value):0)}
 function pick(field,name){const I=cur();if(I.done)return;I[field]=name;UI.choose="";persist()}

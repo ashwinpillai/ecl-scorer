@@ -217,7 +217,7 @@ function compute(m){
  else if(st.walkover){st.result="{"+st.winner+"} won by walkover"}
  else if(st.over){
   const[a,b]=st.superOn?sup:main,d=total(b)-total(a);
-  if(d>0){st.winner=b.team;const w=maxWk(b)-b.wk;st.result="{"+b.team+"} won "+(st.superOn?"the Super Over":"by "+w+" wicket"+(w===1?"":"s"))}
+  if(d>0){st.winner=b.team;const w=Math.max(1,maxWk(b)-b.wk);st.result="{"+b.team+"} won "+(st.superOn?"the Super Over":"by "+w+" wicket"+(w===1?"":"s"))}
   else if(d<0){st.winner=a.team;st.result="{"+a.team+"} won "+(st.superOn?"the Super Over":"by "+-d+" run"+(d===-1?"":"s"))}
   else{st.tied=true;st.result=st.superOn?"Super Over tied":"Match tied"}
  }
@@ -580,6 +580,8 @@ function changeBowler(n){
 function fixStart(id){UI.menu="fixball";UI.pick={id};const e=DATA.m[UI.id].events.find(x=>x.id===id);UI.pick.type=e.type;render()}
 function fixRuns(ran,boundary){
  const m=DATA.m[UI.id];if(!canEdit(m))return;const e=m.events.find(x=>x.id===UI.pick.id);if(!e)return;
+ if(e.out){if(!HOWS[UI.pick.type].includes(e.out.how)){toast(e.out.how+" is not possible on that kind of ball.",true);return}
+  if(!CHOOSE_BATTER.includes(e.out.how)&&ran>(UI.pick.type==="bye"||UI.pick.type==="lb"?1:0)){toast("No runs can be scored when a batter is "+e.out.how.toLowerCase()+".",true);return}}
  e.type=UI.pick.type;e.ran=ran;e.boundary=!!boundary&&!e.out;UI.menu="";touch(m);toast("Ball corrected.")
 }
 function fixNotOut(){
