@@ -187,7 +187,8 @@ details.typed summary{font-size:12px;color:#52677a;margin:4px 0;cursor:pointer}
 .wide{width:100%;margin:8px 0;padding:14px;font-size:16px}
 #wkbtn{width:100%;margin:4px 0;padding:13px}
 #homeTab,#newTab{max-width:700px;margin:auto}
-@media(max-width:600px){header{padding:8px 12px}#scoreTab .hero{padding:10px 14px;margin-bottom:8px}#scoreTab .score{font-size:32px}#scoreTab #meta{display:none}#scoreCard>h2,#innLabel{display:none}#scoreCard{padding:10px}.chips{margin:6px 0 2px}.chips button{padding:9px 10px}.runs{margin:6px 0}.runs button{padding:14px 3px}}
+@media(max-width:600px){header{padding:8px 12px}#scoreTab .hero{padding:10px 14px;margin-bottom:8px}
+.hero .pill{color:#10233f}.hero .pill.w{color:#fff}.hero .pill.x{color:#795a14}#scoreTab .score{font-size:32px}#scoreTab #meta{display:none}#scoreCard>h2,#innLabel{display:none}#scoreCard{padding:10px}.chips{margin:6px 0 2px}.chips button{padding:9px 10px}.runs{margin:6px 0}.runs button{padding:14px 3px}}
 .overlaybody .pbat{zoom:.98;left:22px;bottom:175px}
 #ftoss{position:absolute;left:0;bottom:0;width:1200px;height:675px;text-align:center;font-weight:900;color:#fff;z-index:20}
 #ftoss h1{margin:0;position:absolute;left:450px;width:300px;top:36px;padding:8px;box-sizing:border-box;border-radius:30px;background:#11134ff2;border:3px solid #e2b84d;font-size:26px;color:#f0cf80}
@@ -365,13 +366,19 @@ async function writeUrl(u){
  }
  return u+"?auth="+encodeURIComponent(AUTH.id)
 }
+/* to save downloads: ask only when the match last changed, and fetch the whole match only if that is new */
+async function unchanged(url,seen){
+ if(!seen)return false;
+ try{const r=await fetch(url.replace(".json","/ts.json"),{cache:"no-store"});return r.ok&&await r.json()===seen}catch(e){return false}
+}
 async function cloudState(){const r=await fetch(dbUrl(),{cache:"no-store"});if(!r.ok)throw new Error(r.status);const d=await r.json();return d&&d.v===2?d:null}
 function saveLocal(){try{localStorage.setItem(KEY,JSON.stringify(S));localStorage.setItem(CKEY,JSON.stringify({db:S.db,mid:S.mid}));localStorage.setItem(HKEY,JSON.stringify(H))}catch(e){}}
 function adopt(d,lost){const keep={db:S.db,mid:S.mid},wasMine=S.owner===DEV&&S.ts>d.ts;S=Object.assign(fixState(JSON.parse(JSON.stringify(d))),keep);H=[];saveLocal();resetWicketUI();render();if($("setupTab").classList.contains("hidden"))fillSetup();if(lost&&wasMine)toast("Another phone took over. Showing its score.",true)}
 let ticking=false;
 async function syncTick(){
  if(!dbBase()||ticking||pushing)return;ticking=true;
- try{const c=await cloudState();linked=true;
+ try{if(linked&&await unchanged(dbUrl(),S.ts)){setSync("ok");ticking=false;return}
+  const c=await cloudState();linked=true;
   if(!c){if(!readOnly())doPush()}
   else if(theirs(c)){if(c.ts!==S.ts||S.owner!==c.owner){const first=S.owner!==c.owner;adopt(c,first);if(first)fillSetup()}}
   else if(c.ts>S.ts){adopt(c)}
@@ -1409,9 +1416,9 @@ function fantasyNav(){
 function startFantasy(){
  S.db=QP.get("db")||"";S.mid=QP.get("m")||"match1";
  const db_=S.db,mid_=S.mid;$("hdr").querySelector(".head").lastElementChild.classList.add("hidden");$("main").classList.add("hidden");$("fantasy").classList.remove("hidden");
- let last="",n=0,was="";
- const poll=async()=>{if(!document.hidden||!viewReady){try{const d=await(await fetch(dbUrl(),{cache:"no-store"})).json();if(d&&d.v===2){S=fixState(d);S.db=db_;S.mid=mid_;await loadFan();
-   const now=d.id+d.status;if(n++%6===0||now!==was){was=now;const a=renameAll(await(await fetch(archUrl(),{cache:"no-store"})).json()||{});ARCH=a;seasonMatches=Object.values(a).filter(m=>!m.del&&m.innings)}
+ let last="",n=0,was="",seen=null,kept=null;
+ const poll=async()=>{if(!document.hidden||!viewReady){try{const d=kept&&await unchanged(dbUrl(),seen)?kept:await(await fetch(dbUrl(),{cache:"no-store"})).json();if(d&&d.v===2){seen=d.ts;kept=d;S=fixState(JSON.parse(JSON.stringify(d)));S.db=db_;S.mid=mid_;await loadFan();
+   const now=d.id+d.status;if(n++%60===0||now!==was){was=now;const a=renameAll(await(await fetch(archUrl(),{cache:"no-store"})).json()||{});ARCH=a;seasonMatches=Object.values(a).filter(m=>!m.del&&m.innings)}
    const sig=JSON.stringify([d.ts,FAN,seasonMatches.length]);if(sig!==last){last=sig;viewReady=true;renderFantasy()}}}catch(e){}}setTimeout(poll,5000)};
  fantasyNav();renderFantasy();poll()
 }
@@ -1733,20 +1740,15 @@ function seriesOf(list,names,day){
   const i=names.findIndex(n=>norm(n)===norm(w));if(i<0)ties++;else wins[i]++});
  return{names,wins,ties,played:wins[0]+wins[1]+ties}
 }
-let OARCH={},oarchAt=0;
 function todaySeries(){
  if(!FUN)return null;
- const day=fanDate(Date.now()),all=Object.assign({},OARCH,ARCH);
+ const day=fanDate(Date.now()),all=Object.assign({},ARCH);
  if(S.status==="COMPLETED"&&started(S))all[S.id]=Object.assign({},S,{date:S.date||fanDate(S.startedAt||Date.now())});
  const list=Object.values(all),now=S.squads[0].length&&fanDate(S.ts||Date.now())===day?S:list.filter(m=>!m.del&&m.date===day).sort((a,b)=>b.ts-a.ts)[0];
  if(!now)return null;const x=seriesOf(list,list_(now.teams).slice(0,2),day);return x.played?x:null
 }
 const seriesText=x=>`${x.names[0]} ${x.wins[0]} - ${x.wins[1]} ${x.names[1]}${x.ties?" ("+x.ties+" tied)":""}`;
 function seriesCard(){const x=todaySeries();return x?`<div class="card series"><div class="eyebrow">TODAY'S SERIES</div><b>${esc(seriesText(x))}</b></div>`:""}
-async function overlaySeries(){
- if(!OVERLAY||!dbBase()||Date.now()-oarchAt<20000)return;oarchAt=Date.now();
- try{const r=await fetch(archUrl(),{cache:"no-store"});if(r.ok)OARCH=renameAll(await r.json()||{})}catch(e){}
-}
 function seriesStrip(){
  const x=todaySeries();if(!x)return"";
  const c=n=>{const i=S.teams.findIndex(t=>norm(t)===norm(n));return i<0?n.slice(0,3).toUpperCase():code(i)};
@@ -1848,7 +1850,7 @@ function bigInnings(I,i,wide){
  return`<div class="binn"><div class="bhead"><span>${esc(S.teams[i])}</span><span>${I.r}/${I.w} <small>(${ovr(I.legal)})</small></span></div>${wide?`<div class="bcols"><div>${a}</div><div>${b}</div></div>`:a+b}</div>`
 }
 function bigStage(){
- coinStage();overlaySeries();
+ coinStage();
  if(S.ts)$("otitle").textContent=(seriesStrip()?"":S.title.toUpperCase()+" · ")+matchTag()+seriesStrip();
  const mode=S.screen||"auto",done=S.status==="COMPLETED",brk=S.status==="INNINGS BREAK",key=S.id+S.status;
  if(key!==bigKey){bigKey=key;bigSince=0}
@@ -1944,7 +1946,7 @@ function startView(){
  if(base)ARCH={};writeArch=()=>{if(!base)localStorage.setItem(AKEY,JSON.stringify(ARCH))};
  $("boardTools").classList.add("hidden");buildNav([["live","Live"],["matches","Matches"],["stats","Stats"],["fan","Fantasy"]].concat(LOCKED&&!AUTH?[["loginTab","Scorer login"]]:[]));tab(wanted(["live","matches","stats"])||(BOARD?"matches":"live"));let histKey="";
  const url=base+"/ecl/"+encodeURIComponent(m)+".json";
- const poll=async()=>{if(!document.hidden||!viewReady)try{const r=await fetch(url,{cache:"no-store"});setSync(r.ok?"ok":"err");if(r.ok){const d=await r.json();if(d&&d.v===2&&d.ts!==viewSeen){viewSeen=d.ts;S=Object.assign(fixState(d),mine);viewReady=true;renderView();if(histKey!==S.id+S.status){histKey=S.id+S.status;syncArchive()}}}}catch(e){setSync("err")}setTimeout(poll,5000)};
+ const poll=async()=>{if(!document.hidden||!viewReady)try{if(viewReady&&await unchanged(url,viewSeen)){setSync("ok");setTimeout(poll,5000);return}const r=await fetch(url,{cache:"no-store"});setSync(r.ok?"ok":"err");if(r.ok){const d=await r.json();if(d&&d.v===2&&d.ts!==viewSeen){viewSeen=d.ts;S=Object.assign(fixState(d),mine);viewReady=true;renderView();if(histKey!==S.id+S.status){histKey=S.id+S.status;syncArchive()}}}}catch(e){setSync("err")}setTimeout(poll,5000)};
  renderView();poll()
 }
 function render(){
@@ -1993,7 +1995,7 @@ if(OVERLAY){
  $("hdr").classList.add("hidden");$("main").classList.add("hidden");$("overlay").classList.remove("hidden");document.body.className="overlaybody";fitOverlay();window.addEventListener("resize",fitOverlay);setInterval(profTick,400);setInterval(bigStage,400);soundOn();document.addEventListener("pointerdown",soundOn);
  window.addEventListener("storage",e=>{if(e.key===KEY&&e.newValue){try{S=fixState(JSON.parse(e.newValue));render()}catch(x){}}});
  const base=(QP.get("db")||(LOCKED?HOME_DB:"")).replace(/\/+$/,""),m=QP.get("m")||(LOCKED?HOME_MID:"match1");
- if(base){let archFor="";const url=base+"/ecl/"+encodeURIComponent(m)+".json";const poll=async()=>{try{const r=await fetch(url,{cache:"no-store"});if(r.ok){const d=await r.json();if(d&&d.v===2&&(d.ts!==S.ts||!overlayLoaded)){if(d.id!==archFor){try{const a=await fetch(base+"/ecl/"+encodeURIComponent(m)+"_matches.json",{cache:"no-store"});if(a.ok){ARCH=renameAll(await a.json()||{});archFor=d.id}}catch(e){}}S=fixState(d);overlayLoaded=true;render()}}}catch(e){}setTimeout(poll,1500)};poll()}
+ if(base){let archFor="";const url=base+"/ecl/"+encodeURIComponent(m)+".json";const poll=async()=>{try{if(overlayLoaded&&await unchanged(url,S.ts)){setTimeout(poll,1500);return}const r=await fetch(url,{cache:"no-store"});if(r.ok){const d=await r.json();if(d&&d.v===2&&(d.ts!==S.ts||!overlayLoaded)){if(d.id+d.status!==archFor){try{const a=await fetch(base+"/ecl/"+encodeURIComponent(m)+"_matches.json",{cache:"no-store"});if(a.ok){ARCH=renameAll(await a.json()||{});archFor=d.id+d.status}}catch(e){}}S=fixState(d);overlayLoaded=true;render()}}}catch(e){}setTimeout(poll,1500)};poll()}
 }else if(FANTASY){startFantasy();
 }else if(COMING){startComing();
 }else if(VIEW||BOARD){startView();
