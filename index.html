@@ -7,9 +7,9 @@
  var mode="both",sent=0;try{var c=localStorage.getItem("ecl_mode");if(valid(c))mode=c}catch(e){}
  var scorer=function(){try{return!!JSON.parse(localStorage.getItem("ecl_s5_auth"))}catch(e){return false}};
  var leaving=false,shown=false;
- /* only the organiser's own login (ashwin) has the switch; every other login is for umpires and scorers, who never see Friday Blaze */
+ /* ashwin, vaibhav and anto all see and do the same things */
  var who_=function(){try{return JSON.parse(localStorage.getItem("ecl_s5_auth"))||null}catch(e){return null}};
- var helper=function(){var a=who_();return!!a&&String(a.email||"").split("@")[0].toLowerCase()!=="ashwin"};
+ var helper=function(){return false};
  var uid=function(){var a=who_();return a?String(a.email||""):""};
  /* where this page must go, or "" to stay. The tournament stream, sponsor and practice pages are never moved */
  var away=function(){
@@ -527,6 +527,7 @@ function tab(id){
  if(page==="setupTab"){fillSetup();screenPaint()}if(page==="homeTab")renderHome();if(page==="newTab")renderWizard();if(page==="feeTab")openFees();if(page==="live")renderView();
  if(page==="boardTab"||page==="homeTab"){renderBoard();syncArchive()}
 }
+const scorerTabs=()=>AUTH&&AUTH.guest?[["homeTab","Home"],["scoreTab","Score"],["matches","Matches"],["setupTab","More"]]:[["homeTab","Score"],["live","Live"],["matches","Matches"],["stats","Stats"],["fan","Fantasy"],["setupTab","More"]];
 const wanted=ok=>{const h=location.hash.slice(1);return ok.includes(h)?h:""};
 function buildNav(items){const n=$("nav");n.innerHTML="";items.forEach(([t,label])=>{const b=document.createElement("button");b.dataset.t=t;b.textContent=label;b.onclick=()=>t==="fan"?location.href=fantasyUrl():tab(t);n.appendChild(b)});n.classList.remove("hidden");document.body.classList.add("hasnav")}
 const finished=()=>Object.values(ARCH).filter(m=>!m.del&&m.innings).sort((a,b)=>b.ts-a.ts);
@@ -879,6 +880,7 @@ function openFix(){
 function closeFix(){FIX=null;$("fixp").classList.add("hidden");document.body.style.overflow=""}
 function fixPick(i){
  const o=parseRow(list_(S.innings[FIX.inn].log)[i]);
+ if(o.mod==="P")return;
  Object.assign(FIX,{i,mod:o.mod,n:tapped(o),how:o.how,who:0,fld:o.fld,bowler:o.bw,swap:false,inc:""});
  const pair=replay(FIX.inn,S.innings[FIX.inn],null).pairs[i];if(o.how&&o.out===pair[1])FIX.who=1;renderFix()
 }
@@ -895,7 +897,7 @@ function renderFix(){
  if(FIX.i===null){
   const by={};ids.forEach((id,k)=>(by[rows[id].ov]=by[rows[id].ov]||[]).push([id,shown[k]]));
   box.innerHTML=(have.length>1?`<div class="seg">${have.map(i=>`<button class="${FIX.inn===i?"on":""}" onclick="FIX.inn=${i};renderFix()">${esc(S.teams[i])}</button>`).join("")}</div>`:"")+'<p class="muted">Tap the ball that was entered wrongly. Newest is at the top.</p>'
-  +Object.keys(by).map(Number).sort((a,b)=>b-a).map(ov=>`<div class="card"><h2>Over ${ov+1}</h2>${by[ov].slice().reverse().map(([id,x])=>`<button class="light wide fixrow" onclick="fixPick(${id})">${ballPill(x)}<span>${esc(x.bw)} to ${esc(x.bt)}</span></button>`).join("")}</div>`).join("");return
+  +Object.keys(by).map(Number).sort((a,b)=>b-a).map(ov=>`<div class="card"><h2>Over ${ov+1}</h2>${by[ov].slice().reverse().map(([id,x])=>rows[id].mod==="P"?`<button class="light wide fixrow" disabled>${ballPill(x)}<span>+5 penalty (use Undo to remove)</span></button>`:`<button class="light wide fixrow" onclick="fixPick(${id})">${ballPill(x)}<span>${esc(x.bw)} to ${esc(x.bt)}</span></button>`).join("")}</div>`).join("");return
  }
  const o=rows[FIX.i],pair=replay(FIX.inn,I,null).pairs[FIX.i],bowlers=[...new Set(S.squads[1-FIX.inn].concat(I.bowl.map(p=>p.n)))],fielders=S.squads[1-FIX.inn];
  const chips=(k,list)=>`<div class="chips">${list.map(([v,t])=>`<button class="${FIX[k]===v?"on":""}" onclick="fixSet('${k}',${esc(JSON.stringify(v))})">${esc(t)}</button>`).join("")}</div>`;
@@ -1555,7 +1557,7 @@ function fantasyNav(){
  const db=(QP.get("db")||"").replace(/\/+$/,""),m=QP.get("m")||"match1";
  const own=LOCKED?db===HOME_DB&&m===HOME_MID:(c.db||"").replace(/\/+$/,"")===db&&c.mid===m;
  const scorer=own&&(LOCKED?!!AUTH:true),app=location.pathname+(own?"":"?view=1&db="+encodeURIComponent(db)+"&m="+encodeURIComponent(m));
- const items=scorer?[["homeTab","Home"],["scoreTab","Score"],["matches","Matches"],["stats","Stats"],["fan","Fantasy"]]:[["live","Live"],["matches","Matches"],["stats","Stats"],["fan","Fantasy"]];
+ const items=scorer?scorerTabs():[["live","Live"],["matches","Matches"],["stats","Stats"],["fan","Fantasy"]];
  buildNav(items);[...$("nav").children].forEach(b=>{const t=b.dataset.t;b.classList.toggle("on",t==="fan");b.onclick=()=>{if(t!=="fan")location.href=app+"#"+t}})
 }
 function startFantasy(){
@@ -2030,13 +2032,15 @@ function bigStage(){
  if(show&&Date.now()<fxUntil){show=false;bigSince=0}
  if(show&&!bigSince)bigSince=Date.now();
  /* after the match the player of the match card and the scorecard take turns */
- if(show&&mode==="auto"&&done&&potm(S)&&Math.floor((Date.now()-bigSince)/10000)%2===0)show=false;
+ /* result, player of the match, scorecard and (on a Friday) today's leaders take turns */
+ let phase="score";
+ if(show&&mode==="auto"&&done){phase=(FUN?["result","potm","score","leaders"]:["result","potm","score"])[Math.floor((Date.now()-bigSince)/10000)%(FUN?4:3)];if(phase==="potm"){if(potm(S))show=false;else phase="score"}}
  let box=$("obig");
  $("oprof").style.visibility=show||mode==="bar"?"hidden":"";$("owin").style.display=show?"none":"";
  if(!show){if(box)box.remove();return}
  const inns=S.innings.map((I,i)=>[I,i]).filter(([I,i])=>I&&i<S.inn&&(I.bat.length||I.legal));
  const head=done?S.result:brk?S.teams[1]+" need "+S.target+" to win":"Scorecard";
- const se=todaySeries(),h=`<h1>${esc(head)}${done&&se?`<small>Today: ${esc(seriesText(se))}</small>`:""}</h1><div class="binns">${inns.map(([I,i])=>bigInnings(I,i,inns.length===1)).join("")}</div>`;
+ const se=todaySeries(),card=phase==="result"?oxResult():phase==="leaders"?oxLeaders():"",h=card||`<h1>${esc(head)}${done&&se?`<small>Today: ${esc(seriesText(se))}</small>`:""}</h1><div class="binns">${inns.map(([I,i])=>bigInnings(I,i,inns.length===1)).join("")}</div>`;
  if(!box){$("overlay").insertAdjacentHTML("beforeend",'<div id="obig"></div>');box=$("obig")}
  if(box.dataset.h!==h){box.dataset.h=h;box.className="";box.innerHTML=h;
   /* long sides get smaller type so nobody is cut off */
@@ -2072,7 +2076,9 @@ function renderOverlay(I){
  else if(last&&last.t==="4"){cls="four";text="FOUR"}else if(last&&last.t==="6"){cls="six";text="SIX"}
  ev.className="ttab "+cls;ev.textContent=text;
  const best=S.status==="COMPLETED"?potm(S):null;
- $("ochase").textContent=best?"Player of the match: "+best.n:S.status==="COMPLETED"?"":chaseText(I).replace(/ · RRR .*/,"")
+ const strip=oxStrip(),oc=$("ochase");
+ if(strip)oc.innerHTML=strip;else oc.textContent=best?"Player of the match: "+best.n:S.status==="COMPLETED"?"":chaseText(I).replace(/ · RRR .*/,"");
+ oc.classList.toggle("oxchase",!!strip);$("overlay").classList.toggle("oxbig",!!strip)
 }
 /* ---------- clubhouse: what Home shows when no match is on ---------- */
 const matchOn=()=>S.status!=="COMPLETED"&&fanDate(S.ts||0)===fanDate(Date.now())&&(started(S)||S.squads[0].length>0);
@@ -2248,6 +2254,94 @@ setInterval(watchScoring,1000);
 ["online","offline","visibilitychange"].forEach(n=>(n==="visibilitychange"?document:window).addEventListener(n,watchScoring));
 document.addEventListener("click",()=>setTimeout(watchScoring,50));
 document.head.insertAdjacentHTML("beforeend",'<style>#netStrip{position:fixed;left:8px;right:8px;top:56px;z-index:2000;background:#ffcf3f;color:#10193a;border-radius:10px;padding:8px 10px;font:600 13px/1.35 system-ui,sans-serif;text-align:center;box-shadow:0 3px 10px #0006;pointer-events:none}</style>');
+/* ---------- stream extras: target strip, short flashes, result and leader cards ---------- */
+const oxRows=I=>(I.log||[]).map(parseRow);
+/* runs and balls of the pair batting after the first n rows of the log */
+function oxStand(rows){let r=0,b=0;rows.forEach(x=>{r+=x.r;if(x.legal)b++;if(x.how||x.mod==="RT"){r=0;b=0}});return{r,b}}
+const oxPlural=(n,w)=>n+" "+w+(n===1?"":"s");
+function oxStrip(){
+ const brk=S.status==="INNINGS BREAK",chase=S.status==="LIVE"&&S.inn===2;
+ if(!(brk||chase)||S.target==null||!S.target)return"";
+ const I=cur(),need=Math.max(0,S.target-(brk?0:I.r)),left=brk?S.max*6:ballsLeft(I);
+ return`<span class="oxt">TARGET <b>${S.target}</b></span><span class="oxn">NEED <b>${need}</b> FROM <b>${left}</b> BALL${left===1?"":"S"}</span>`
+}
+let oxSeen=null,oxQueue=[],oxUntil=0,oxDone={};
+/* a "need" flash is only true until the next ball, so it carries the ball it was made on */
+function oxAdd(html,cls,ms,ball){oxQueue.push({html,cls:cls||"",ms:ms||2600,at:Date.now(),ball})}
+function oxClear(){oxQueue=[];oxUntil=0;const b=$("ox");if(b){b.className="";b.innerHTML=""}}
+function oxOnce(k){if(oxDone[k])return false;oxDone[k]=1;return true}
+function oxBalls(I){
+ const rows=oxRows(I),x=rows[rows.length-1],live=S.status!=="COMPLETED",chase=S.inn===2&&S.target&&!S.so,left=ballsLeft(I),need=chase?S.target-I.r:0;
+ if(x.mod==="RT")return;
+ if(x.how){const before=oxStand(rows.slice(0,-1)),r=before.r+x.r,b=before.b+(x.legal?1:0);if(r>0)oxAdd(`<small>PARTNERSHIP ENDS</small><b>${r} <i>(${b})</i></b>`)}
+ const overEnd=x.legal&&I.legal&&I.legal%6===0;
+ if(overEnd){
+  const ov=rows.filter(y=>y.ov===x.ov),runs=ov.reduce((t,y)=>t+y.r,0),wk=ov.filter(y=>y.how&&y.mod!=="RT").length;
+  oxAdd(`<small>OVER ${I.legal/6}</small><b>${oxPlural(runs,"run")}${wk?" · "+oxPlural(wk,"wicket"):""}</b>`);
+  const st=oxStand(rows);if(live&&!I.done&&st.b)oxAdd(`<small>PARTNERSHIP</small><b>${st.r} <i>(${st.b})</i></b>`)
+ }
+ if(!live||I.done)return;
+ if(chase&&need>0){
+  if(left>0&&left<=6&&oxOnce(S.id+"last"))oxAdd(`<small>LAST OVER</small><b>${need} NEEDED FROM ${left} ${left===1?"BALL":"BALLS"}</b>`,"hot",3500,rows.length);
+  else if(x.legal&&I.legal%6===3&&oxOnce(S.id+"mid"+I.legal))oxAdd(`<b>NEED ${need} FROM ${left} ${left===1?"BALL":"BALLS"}</b>`,"need",2800,rows.length)
+ }
+}
+function oxTick(){
+ if((QP.get("db")||LOCKED)&&!overlayLoaded)return;
+ const I=cur(),key=S.id+"|"+S.inn+"|"+!!S.so,n=(I.log||[]).length;
+ if(!oxSeen){oxSeen={key,n};return}
+ if(oxSeen.key!==key){const same=oxSeen.key.split("|")[0]===S.id;if(!same)oxClear();oxSeen={key,n:0}}
+ if(n<oxSeen.n){oxClear();oxDone={};oxSeen.n=n}
+ /* one new ball is shown; a late joiner or a big correction stays quiet */
+ if(n>oxSeen.n){const fresh=n-oxSeen.n;oxSeen.n=n;if(fresh<=2)oxBalls(I)}
+ if(typeof window.ovQual==="function"&&S.status==="LIVE"&&I.legal<=1&&oxOnce(key+"q")){window.ovQual().forEach(t=>oxAdd(`<small>WHAT IS AT STAKE</small><b class="long">${esc(t)}</b>`,"",3800))}
+ oxQueue=oxQueue.filter(q=>!q.ball||q.ball===n&&S.status==="LIVE");
+ const box=$("ox"),now=Date.now();
+ if(box&&S.status==="COMPLETED"&&/need|hot/.test(box.className)){box.className="";box.innerHTML="";oxUntil=0}
+ if(!box||now<oxUntil)return;
+ if(box.innerHTML){box.className="";box.innerHTML="";oxUntil=now+300;return}
+ if(now<fxUntil||$("obig"))return;
+ oxQueue=oxQueue.filter(q=>now-q.at<25000);
+ const q=oxQueue.shift();if(!q)return;
+ box.innerHTML=q.html;box.className="on "+q.cls;oxUntil=now+q.ms
+}
+/* after the match */
+function oxMatches(){
+ const l=finished().filter(m=>m.date===S.date&&m.id!==S.id);if(S.status==="COMPLETED")l.push(S);return l
+}
+function oxResult(){
+ const inns=S.innings.slice(0,2).filter(Boolean),bat=inns.flatMap(i=>i.bat).sort((a,b)=>b.r-a.r||a.b-b.b)[0],bowl=inns.flatMap(i=>i.bowl).filter(b=>b.l).sort((a,b)=>b.w-a.w||a.r-b.r)[0];
+ const score=S.innings.slice(0,2).map((I,i)=>I?`<div class="oxs"><span>${esc(S.teams[i])}</span><b>${I.r}/${I.w}</b><small>(${ovr(I.legal)})</small></div>`:"").join("");
+ const star=(t,n,f)=>`<div class="oxp"><small>${t}</small><b>${esc(n)}</b><span>${f}</span></div>`;
+ return`<h1>${esc(S.result)}</h1>${score}<div class="oxps">${bat?star("BEST BATTER",bat.n,bat.r+" ("+bat.b+")"):""}${bowl?star("BEST BOWLER",bowl.n,bowl.w+"/"+bowl.r+" ("+ovr(bowl.l)+")"):""}</div>`
+}
+function oxLeaders(){
+ const P={};oxMatches().forEach(m=>Object.values(matchStats(m)).forEach(x=>{const p=P[norm(x.n)]||(P[norm(x.n)]={n:x.n,r:0,w:0});p.r+=x.r;p.w+=x.w}));
+ const all=Object.values(P),top=f=>all.filter(p=>p[f]>0).sort((a,b)=>b[f]-a[f]).slice(0,3);
+ const col=(t,f)=>`<div class="oxp"><small>${t}</small>${top(f).map((p,i)=>`<div class="oxl${i?"":" first"}"><b>${esc(p.n)}</b><span>${p[f]}</span></div>`).join("")||"<span>-</span>"}</div>`;
+ return all.length?`<h1>Today's leaders</h1><div class="oxps">${col("MOST RUNS","r")}${col("MOST WICKETS","w")}</div>`:""
+}
+if(OVERLAY){
+ const css=document.createElement("style");
+ css.textContent=`#ochase.oxchase{left:auto;right:18px;max-width:none;height:42px;line-height:42px;padding:0;display:flex;font-size:16px;letter-spacing:.03em;overflow:hidden}
+#ochase.oxchase span{padding:0 16px}#ochase.oxchase b{font-size:23px;margin:0 2px}
+#ochase.oxchase .oxt{background:#d9ab45;color:#10193a}#ochase.oxchase .oxn{border-left:3px solid #fff}
+#overlay.oxbig #owin{bottom:148px}
+#ox{display:none;position:absolute;left:50%;bottom:150px;transform:translateX(-50%);min-width:300px;max-width:760px;padding:9px 30px 11px;border-radius:16px;background:linear-gradient(180deg,#1d2f7a,#0a1030);border:2px solid #e2b84d;color:#fff;text-align:center;white-space:nowrap;box-shadow:0 6px 20px #0007;z-index:5}
+#ox.on{display:block;animation:oxin .25s ease-out}
+#ox small{display:block;color:#f0cf80;font-size:13px;font-weight:900;letter-spacing:.14em;text-transform:uppercase}
+#ox b{font-size:30px}#ox b.long{font-size:22px}#ox i{font-style:normal;font-size:20px;opacity:.8}
+#ox.need b{font-size:36px}#ox.hot{background:linear-gradient(180deg,#c4172c,#6d0a18)}
+@keyframes oxin{from{opacity:0;transform:translateX(-50%) translateY(14px)}to{opacity:1;transform:translateX(-50%)}}
+#obig .oxs{display:flex;align-items:baseline;gap:10px;font-size:26px;padding:6px 26px}#obig .oxs span{flex:1;text-align:left;font-weight:800}#obig .oxs b{font-size:32px}
+#obig .oxps{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:12px 22px 18px}
+#obig .oxp{border:2px solid #e2b84d;border-radius:12px;padding:10px;text-align:center}
+#obig .oxp small{display:block;font-size:13px;font-weight:900;letter-spacing:.14em;opacity:.75}#obig .oxp>b{display:block;font-size:25px}#obig .oxp>span{font-size:22px;font-weight:800}
+#obig .oxl{display:flex;justify-content:space-between;font-size:19px;padding:3px 8px}#obig .oxl.first{font-size:24px}`;
+ document.head.appendChild(css);
+ const box=document.createElement("div");box.id="ox";$("overlay").appendChild(box);
+ setInterval(oxTick,250)
+}
 /* ---------- Friday only: fours and sixes (all viewers) ---------- */
 if(FUN&&!OVERLAY){
  const bounds=()=>{let f=0,s=0;S.innings.forEach(I=>I&&I.bat.forEach(p=>{f+=p.f;s+=p.s}));return{f,s}};
@@ -2392,9 +2486,9 @@ if(FUN&&!OVERLAY&&!VIEW&&!BOARD&&!FANTASY&&!COMING){
  const _home=renderHome;renderHome=function(){_home.apply(this,arguments);const h=$("homeTab");if(h.classList.contains("hidden"))return;
   [...h.querySelectorAll("button")].forEach(b=>{if(b.textContent==="Score this match")b.remove()});
   if(current()&&S.status!=="COMPLETED")h.insertAdjacentHTML("afterbegin",liveCard("Do scoring"));
-  if(AUTH)h.insertAdjacentHTML("beforeend",friHitCard(finished().filter(inMonth),monthName()+" top hitters"))};
+  const hc=AUTH?friHitCard(finished().filter(inMonth),monthName()+" top hitters"):"";if(hc.includes("hitrow"))h.insertAdjacentHTML("beforeend",hc)};
  $("homeTab").addEventListener("click",e=>{if(e.target.closest("[data-open]")){wake();tab("scoreTab")}});
- const _tab=tab;tab=function(id){if(id==="matches")mbox=UI.clean?"past":"";if(id!=="scoreTab")show("");_tab(id);if(id==="scoreTab"){[...$("nav").children].forEach(b=>b.classList.toggle("on",b.dataset.t==="matches"));dismissed="";render()}paintBox()};
+ const _tab=tab;tab=function(id){if(id==="matches")mbox=UI.clean?"past":"";if(id!=="scoreTab")show("");_tab(id);if(id==="scoreTab"){[...$("nav").children].forEach(b=>b.classList.toggle("on",b.dataset.t===(guest?"matches":"homeTab")));dismissed="";render()}paintBox()};
  const _nav=buildNav;buildNav=items=>_nav(items.filter(x=>x[0]!=="scoreTab"&&!(guest&&x[0]==="setupTab")));
  const _board=renderBoard;renderBoard=function(){_board.apply(this,arguments);paintBox()};
 
@@ -2523,7 +2617,7 @@ if(OVERLAY){
 }else if(FANTASY){startFantasy();
 }else if(COMING){startComing();
 }else if(VIEW||BOARD){startView();
-}else{if(LOCKED){["inviteCard","syncHelp"].forEach(x=>$(x).classList.add("hidden"));$("logoutCard").classList.remove("hidden");$("who").textContent="Logged in as "+AUTH.email.replace("@example.com","")}fillSetup();fillWtypes();saveLocal();buildNav([["homeTab","Home"],["scoreTab","Score"],["matches","Matches"],["setupTab","More"]].concat(LOCKED&&AUTH?[]:[["stats","Stats"]]));tab(wanted(["homeTab","scoreTab","matches","stats"])||(started(S)&&S.status!=="COMPLETED"?"scoreTab":"homeTab"));if(!dbBase())recordMatch();syncTick().then(syncArchive);setInterval(()=>{if(!document.hidden)syncTick()},4000);
+}else{if(LOCKED){["inviteCard","syncHelp"].forEach(x=>$(x).classList.add("hidden"));$("logoutCard").classList.remove("hidden");$("who").textContent="Logged in as "+AUTH.email.replace("@example.com","")}fillSetup();fillWtypes();saveLocal();viewReady=true;buildNav(scorerTabs());tab(wanted(["homeTab","scoreTab","live","matches","stats"])||(started(S)&&S.status!=="COMPLETED"?"scoreTab":"homeTab"));if(!dbBase())recordMatch();syncTick().then(syncArchive);setInterval(()=>{if(!document.hidden)syncTick()},4000);let liveSig="";setInterval(()=>{if($("viewer").classList.contains("hidden")||document.hidden)return;const k=S.id+S.ts+S.status;if(k!==liveSig){liveSig=k;renderView()}},2000);
  document.addEventListener("visibilitychange",()=>{if(!document.hidden)syncTick()})}
 if(!BOARD&&!VIEW&&!FANTASY&&!COMING)render();
 </script></body></html>
