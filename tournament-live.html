@@ -1961,6 +1961,7 @@ function profTick(){
  on.forEach(x=>{if(!profSeen.has(x.id)&&!profWait[x.id])profWait[x.id]=now});
  if(profShow){if(now<profShow.until&&here(profShow))return;profClear()}
  if(now<fxUntil)return;
+ if(typeof oxBusy==="function"&&oxBusy())return;
  /* wait two seconds so a wrong tap or a half typed name is not shown */
  const x=on.find(y=>profWait[y.id]&&now-profWait[y.id]>=2000);if(!x)return;
  profSeen.add(x.id);delete profWait[x.id];
@@ -2405,15 +2406,21 @@ let oxSeen=null,oxQueue=[],oxUntil=0,oxDone={};
 function oxAdd(html,cls,ms,ball){oxQueue.push({html,cls:cls||"",ms:ms||2600,at:Date.now(),ball})}
 function oxClear(){oxQueue=[];oxUntil=0;const b=$("ox");if(b){b.className="";b.innerHTML=""}}
 function oxOnce(k){if(oxDone[k])return false;oxDone[k]=1;return true}
+/* true while a box is up or waiting; player cards hold back until it is over */
+const oxBusy=()=>!!(oxQueue.some(q=>!q.later)||($("ox")&&$("ox").innerHTML));
+/* the over-end partnership comes after the bowler's card: hold it until the next bowler is chosen and has had it */
+const oxHeld=(q,I)=>!!q.later&&(!I.bowler.trim()||!profSeen.has("bowl:"+norm(I.bowler)));
+const oxPartner=()=>{const st=oxStand(oxRows(cur()));return st.b?`<small>PARTNERSHIP</small><b>${st.r} <i>(${st.b})</i></b>`:""};
 function oxBalls(I){
  const rows=oxRows(I),x=rows[rows.length-1],live=S.status!=="COMPLETED",chase=S.inn===2&&S.target&&!S.so,left=ballsLeft(I),need=chase?S.target-I.r:0;
  if(x.mod==="RT")return;
+ if(x.how)oxQueue=oxQueue.filter(q=>!q.later);
  if(x.how){const before=oxStand(rows.slice(0,-1)),r=before.r+x.r,b=before.b+(x.legal?1:0);if(r>0)oxAdd(`<small>PARTNERSHIP ENDS</small><b>${r} <i>(${b})</i></b>`)}
  const overEnd=x.legal&&I.legal&&I.legal%6===0;
  if(overEnd){
   const ov=rows.filter(y=>y.ov===x.ov),runs=ov.reduce((t,y)=>t+y.r,0),wk=ov.filter(y=>y.how&&y.mod!=="RT").length;
   oxAdd(`<small>OVER ${I.legal/6}</small><b>${oxPlural(runs,"run")}${wk?" · "+oxPlural(wk,"wicket"):""}</b>`);
-  const st=oxStand(rows);if(live&&!I.done&&st.b)oxAdd(`<small>PARTNERSHIP</small><b>${st.r} <i>(${st.b})</i></b>`)
+  if(live&&!I.done&&oxStand(rows).b){oxQueue=oxQueue.filter(q=>!q.later);oxQueue.push({later:true,cls:"",ms:2600,at:Date.now()})}
  }
  if(!live||I.done)return;
  if(chase&&need>0){
@@ -2436,9 +2443,12 @@ function oxTick(){
  if(!box||now<oxUntil)return;
  if(box.innerHTML){box.className="";box.innerHTML="";oxUntil=now+300;return}
  if(now<fxUntil||$("obig"))return;
- oxQueue=oxQueue.filter(q=>now-q.at<25000);
- const q=oxQueue.shift();if(!q)return;
- box.innerHTML=q.html;box.className="on "+q.cls;oxUntil=now+q.ms
+ oxQueue=oxQueue.filter(q=>now-q.at<(q.later?60000:25000));
+ /* a player card and these boxes share the same space, so only one is up at a time */
+ if($("oprof").innerHTML)return;
+ const at=oxQueue.findIndex(q=>!oxHeld(q,I));if(at<0)return;
+ const q=oxQueue.splice(at,1)[0],html=q.later?oxPartner():q.html;if(!html)return;
+ box.innerHTML=html;box.className="on "+q.cls;oxUntil=now+q.ms
 }
 /* after the match */
 function oxMatches(){
@@ -2750,7 +2760,24 @@ function blankInnings(n,m){
  const sup=n>1,batting=n===0||n===3?m.first:other(m,m.first);
  return{n,sup,team:batting,field:other(m,batting),runs:0,wk:0,legal:0,striker:"",non:"",bowler:"",lastBowler:"",bat:{},bowl:{},order:[],out:{},ov:[],pp:null,ex:{wd:0,nb:0,b:0,lb:0},done:false,fow:[],log:[]}
 }
+/* a result read from a CricHeroes scorecard: the figures are given, so nothing is worked out ball by ball */
+function fromCard(m){
+ const arr=x=>Array.isArray(x)?x:Object.values(x||{}),c=m.card;
+ const st={inns:[],pen:{},pens:[],openers:{},abandoned:!!c.abandoned,over:true,result:c.result,winner:c.winner||"",tied:!!c.tied,superOn:false,target:null,cur:null,squads:{},fieldOnly:{},temp:{},gone:{}};
+ for(const t of[m.a,m.b]){st.squads[t]=arr((m.squads||{})[t]).slice();st.fieldOnly[t]=[];st.temp[t]=[];st.gone[t]=[]}
+ arr(c.inns).forEach((x,n)=>{
+  const I=blankInnings(n,m);Object.assign(I,{team:x.team,field:other(m,x.team),runs:x.runs,wk:x.wk,legal:x.legal,done:true,ex:Object.assign({wd:0,nb:0,b:0,lb:0},x.ex),fow:arr(x.fow)});
+  arr(x.bat).forEach(b=>{I.bat[b.n]=Object.assign({},b,{out:b.out||""});I.order.push(b.n);if(b.out&&b.out!=="retired")I.out[b.n]=true});
+  arr(x.bowl).forEach(b=>I.bowl[b.n]=Object.assign({},b));
+  st.inns.push(I);st.openers[I.team]=I.order.slice(0,2)
+ });
+ if(st.abandoned)st.result="No result";
+ st.total=x=>x.runs;st.cur=st.inns[st.inns.length-1];st.target=st.inns.length===2?st.inns[0].runs+1:null;
+ st.maxOvers=m.overs;st.maxWk=Math.max(1,st.squads[st.cur.team].length-1);
+ return st
+}
 function compute(m){
+ if(m.card)return fromCard(m);
  const st={inns:[],pen:{},pens:[],openers:{},abandoned:false,over:false,result:"",winner:"",tied:false,superOn:false,target:null,cur:null,squads:{},fieldOnly:{},temp:{},gone:{}};
  for(const t of[m.a,m.b]){st.squads[t]=((m.squads||{})[t]||[]).slice();st.fieldOnly[t]=((m.fieldOnly||{})[t]||[]).slice();st.temp[t]=((m.temp||{})[t]||[]).slice();st.gone[t]=[]}
  if(!m.first)return st;
@@ -2859,6 +2886,7 @@ function planTimes(list,M,date,now){
  list.filter(f=>f.time).sort((a,b)=>planAt(date,a.time)-planAt(date,b.time)).forEach(f=>{
   const m=M[f.id],plan=planAt(date,f.time);
   if(m&&m.walk)return;
+  if(m&&m.card){first=false;return} /* uploaded afterwards, so it says nothing about the clock */
   if(m&&m.first){
    const balls=m.events.filter(e=>e.k==="ball"),start=(balls.length?balls[0].at:m.startedAt)||0,s=compute(m);
    if(!start||Math.abs(start-plan)>43200000)return; /* a match tried out on another day */
@@ -8903,6 +8931,7 @@ function innOf(m,s,I,isSup){
  const bats=I.order.map(n=>I.bat[n]);
  const how=(b)=>{ /* the engine writes "Caught (name) b bowler"; Friday's screens want "c name b bowler" */
   const ev=m.events.find(e=>e.k==="ball"&&e.out&&I.log.some(l=>l.id===e.id)&&e.out.who===b.n);
+  if(!ev&&m.card&&b.how)return{out:dismissal(b.how,b.bowler||"",b.fielder||""),how:b.how,fielder:b.fielder||"",bowler:b.bowler||""};
   if(!ev)return{out:b.out&&b.out!=="retired"?b.out:"",how:"",fielder:"",bowler:""};
   const l=I.log.find(x=>x.id===ev.id),h=ev.out.how,f=ev.out.fielder||"";
   return{out:dismissal(h,l.bowler,f),how:h,fielder:f,bowler:CREDIT.includes(h)?l.bowler:""}};

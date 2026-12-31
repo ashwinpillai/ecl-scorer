@@ -1826,6 +1826,7 @@ function profTick(){
  on.forEach(x=>{if(!profSeen.has(x.id)&&!profWait[x.id])profWait[x.id]=now});
  if(profShow){if(now<profShow.until&&here(profShow))return;profClear()}
  if(now<fxUntil)return;
+ if(typeof oxBusy==="function"&&oxBusy())return;
  /* wait two seconds so a wrong tap or a half typed name is not shown */
  const x=on.find(y=>profWait[y.id]&&now-profWait[y.id]>=2000);if(!x)return;
  profSeen.add(x.id);delete profWait[x.id];
@@ -2270,15 +2271,21 @@ let oxSeen=null,oxQueue=[],oxUntil=0,oxDone={};
 function oxAdd(html,cls,ms,ball){oxQueue.push({html,cls:cls||"",ms:ms||2600,at:Date.now(),ball})}
 function oxClear(){oxQueue=[];oxUntil=0;const b=$("ox");if(b){b.className="";b.innerHTML=""}}
 function oxOnce(k){if(oxDone[k])return false;oxDone[k]=1;return true}
+/* true while a box is up or waiting; player cards hold back until it is over */
+const oxBusy=()=>!!(oxQueue.some(q=>!q.later)||($("ox")&&$("ox").innerHTML));
+/* the over-end partnership comes after the bowler's card: hold it until the next bowler is chosen and has had it */
+const oxHeld=(q,I)=>!!q.later&&(!I.bowler.trim()||!profSeen.has("bowl:"+norm(I.bowler)));
+const oxPartner=()=>{const st=oxStand(oxRows(cur()));return st.b?`<small>PARTNERSHIP</small><b>${st.r} <i>(${st.b})</i></b>`:""};
 function oxBalls(I){
  const rows=oxRows(I),x=rows[rows.length-1],live=S.status!=="COMPLETED",chase=S.inn===2&&S.target&&!S.so,left=ballsLeft(I),need=chase?S.target-I.r:0;
  if(x.mod==="RT")return;
+ if(x.how)oxQueue=oxQueue.filter(q=>!q.later);
  if(x.how){const before=oxStand(rows.slice(0,-1)),r=before.r+x.r,b=before.b+(x.legal?1:0);if(r>0)oxAdd(`<small>PARTNERSHIP ENDS</small><b>${r} <i>(${b})</i></b>`)}
  const overEnd=x.legal&&I.legal&&I.legal%6===0;
  if(overEnd){
   const ov=rows.filter(y=>y.ov===x.ov),runs=ov.reduce((t,y)=>t+y.r,0),wk=ov.filter(y=>y.how&&y.mod!=="RT").length;
   oxAdd(`<small>OVER ${I.legal/6}</small><b>${oxPlural(runs,"run")}${wk?" · "+oxPlural(wk,"wicket"):""}</b>`);
-  const st=oxStand(rows);if(live&&!I.done&&st.b)oxAdd(`<small>PARTNERSHIP</small><b>${st.r} <i>(${st.b})</i></b>`)
+  if(live&&!I.done&&oxStand(rows).b){oxQueue=oxQueue.filter(q=>!q.later);oxQueue.push({later:true,cls:"",ms:2600,at:Date.now()})}
  }
  if(!live||I.done)return;
  if(chase&&need>0){
@@ -2301,9 +2308,12 @@ function oxTick(){
  if(!box||now<oxUntil)return;
  if(box.innerHTML){box.className="";box.innerHTML="";oxUntil=now+300;return}
  if(now<fxUntil||$("obig"))return;
- oxQueue=oxQueue.filter(q=>now-q.at<25000);
- const q=oxQueue.shift();if(!q)return;
- box.innerHTML=q.html;box.className="on "+q.cls;oxUntil=now+q.ms
+ oxQueue=oxQueue.filter(q=>now-q.at<(q.later?60000:25000));
+ /* a player card and these boxes share the same space, so only one is up at a time */
+ if($("oprof").innerHTML)return;
+ const at=oxQueue.findIndex(q=>!oxHeld(q,I));if(at<0)return;
+ const q=oxQueue.splice(at,1)[0],html=q.later?oxPartner():q.html;if(!html)return;
+ box.innerHTML=html;box.className="on "+q.cls;oxUntil=now+q.ms
 }
 /* after the match */
 function oxMatches(){

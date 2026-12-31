@@ -299,7 +299,24 @@ function blankInnings(n,m){
  const sup=n>1,batting=n===0||n===3?m.first:other(m,m.first);
  return{n,sup,team:batting,field:other(m,batting),runs:0,wk:0,legal:0,striker:"",non:"",bowler:"",lastBowler:"",bat:{},bowl:{},order:[],out:{},ov:[],pp:null,ex:{wd:0,nb:0,b:0,lb:0},done:false,fow:[],log:[]}
 }
+/* a result read from a CricHeroes scorecard: the figures are given, so nothing is worked out ball by ball */
+function fromCard(m){
+ const arr=x=>Array.isArray(x)?x:Object.values(x||{}),c=m.card;
+ const st={inns:[],pen:{},pens:[],openers:{},abandoned:!!c.abandoned,over:true,result:c.result,winner:c.winner||"",tied:!!c.tied,superOn:false,target:null,cur:null,squads:{},fieldOnly:{},temp:{},gone:{}};
+ for(const t of[m.a,m.b]){st.squads[t]=arr((m.squads||{})[t]).slice();st.fieldOnly[t]=[];st.temp[t]=[];st.gone[t]=[]}
+ arr(c.inns).forEach((x,n)=>{
+  const I=blankInnings(n,m);Object.assign(I,{team:x.team,field:other(m,x.team),runs:x.runs,wk:x.wk,legal:x.legal,done:true,ex:Object.assign({wd:0,nb:0,b:0,lb:0},x.ex),fow:arr(x.fow)});
+  arr(x.bat).forEach(b=>{I.bat[b.n]=Object.assign({},b,{out:b.out||""});I.order.push(b.n);if(b.out&&b.out!=="retired")I.out[b.n]=true});
+  arr(x.bowl).forEach(b=>I.bowl[b.n]=Object.assign({},b));
+  st.inns.push(I);st.openers[I.team]=I.order.slice(0,2)
+ });
+ if(st.abandoned)st.result="No result";
+ st.total=x=>x.runs;st.cur=st.inns[st.inns.length-1];st.target=st.inns.length===2?st.inns[0].runs+1:null;
+ st.maxOvers=m.overs;st.maxWk=Math.max(1,st.squads[st.cur.team].length-1);
+ return st
+}
 function compute(m){
+ if(m.card)return fromCard(m);
  const st={inns:[],pen:{},pens:[],openers:{},abandoned:false,over:false,result:"",winner:"",tied:false,superOn:false,target:null,cur:null,squads:{},fieldOnly:{},temp:{},gone:{}};
  for(const t of[m.a,m.b]){st.squads[t]=((m.squads||{})[t]||[]).slice();st.fieldOnly[t]=((m.fieldOnly||{})[t]||[]).slice();st.temp[t]=((m.temp||{})[t]||[]).slice();st.gone[t]=[]}
  if(!m.first)return st;
@@ -408,6 +425,7 @@ function planTimes(list,M,date,now){
  list.filter(f=>f.time).sort((a,b)=>planAt(date,a.time)-planAt(date,b.time)).forEach(f=>{
   const m=M[f.id],plan=planAt(date,f.time);
   if(m&&m.walk)return;
+  if(m&&m.card){first=false;return} /* uploaded afterwards, so it says nothing about the clock */
   if(m&&m.first){
    const balls=m.events.filter(e=>e.k==="ball"),start=(balls.length?balls[0].at:m.startedAt)||0,s=compute(m);
    if(!start||Math.abs(start-plan)>43200000)return; /* a match tried out on another day */
@@ -811,11 +829,12 @@ function setupScreen(){
 }
 function preMatch(f){
  if(!AUTH)return'<div class="card muted">This match has not started.</div>';
+ const ch=AUTH.guest?"":`<div class="card"><h2>Scored on CricHeroes?</h2>${btn("📄 Add the result from the PDF","chOpen","gold wide")}${btn(f.started?"Fantasy is closed · tap to open it again":"The match has started: close fantasy","chStarted","light wide",f.id)}</div>`;
  const first=waitingFor(f);
- if(first)return`<div class="card"><h2>Play Match ${first.no} first</h2><p>${esc(tname(first.a))} v ${esc(tname(first.b))} is not finished. Matches are played in order.</p>${btn("Open Match "+first.no,"openMatch","gold wide",first.id)}<p class="muted">To change the order, use the arrows under Fixtures.</p></div>`;
+ if(first)return ch+`<div class="card"><h2>Play Match ${first.no} first</h2><p>${esc(tname(first.a))} v ${esc(tname(first.b))} is not finished. Matches are played in order.</p>${btn("Open Match "+first.no,"openMatch","gold wide",first.id)}<p class="muted">To change the order, use the arrows under Fixtures.</p></div>`;
  const pick=t=>`<div class="card"><h2>${logo(t)} ${esc(tname(t))}</h2><details data-team="${t}" ${(UI.openTeam||{})[t]?"open":""}><summary>${(lineOf(f.id).off[t]||[]).length||(lineOf(f.id).add[t]||[]).length?"Team changed · tap to see":"Everyone is playing · tap to change"}</summary><p class="muted">Untick anyone who is not playing. At least ${MIN} are needed.</p><div id="list_${t}">${(team(t).players.map(p=>tickBox(t,p,lineOf(f.id),"",capt(t,p))).join("")||'<p class="muted">Add players in Teams and fixtures first.</p>')+(lineOf(f.id).add[t]||[]).map(b=>borrowedBox(t,b,lineOf(f.id))).join("")}</div><h3>Borrow from another team, this match only</h3><div class="row">${sel("bw_"+t,spare(f,[]),"Choose player")}</div><div class="row">${sel("bwf_"+t,[["full","Bats, bowls and fields"],["field","Fielding only"]])}${btn("Borrow","borrow","light",t)}</div></details></div>`;
  const notPlayed=`<details class="card"><summary><b>Match cannot be played?</b></summary>${btn(esc(tname(f.a))+" wins (walkover)","notPlayed","light wide",f.a)}${btn(esc(tname(f.b))+" wins (walkover)","notPlayed","light wide",f.b)}${btn("Cancel it: one point each","notPlayed","light wide","")}</details>`;
- return pick(f.a)+pick(f.b)+`<div class="card"><h2>Toss</h2><div id="coinbox">${coinHtml(f)}</div><p class="muted">Used a real coin? Just pick here.</p>${tossRows(f)}
+ return ch+pick(f.a)+pick(f.b)+`<div class="card"><h2>Toss</h2><div id="coinbox">${coinHtml(f)}</div><p class="muted">Used a real coin? Just pick here.</p>${tossRows(f)}
  <p>Overs a side <input id="ov" type="number" inputmode="numeric" min="1" value="${esc(lineOf(f.id).ov||(f.stage==="final"?6:5))}" style="width:80px"></p>${btn("Start match","startMatch","gold wide")}</div>`+notPlayed
 }
 function card(m,s,I){
@@ -917,6 +936,7 @@ function matchScreen(){
  const f=fixture(UI.id);if(!f){UI.view="home";return homeScreen()}
  const m=DATA.m[f.id],top=btn("← Fixtures","home","light")+`<div class="hero small"><div class="meta">Match ${f.no} · ${STAGE[f.stage]}${f.time?" · "+esc(hm12(f.time)):""}</div><h1>${esc(tname(f.a))} <small>v</small> ${esc(tname(f.b))}</h1><div class="sides">${logo(f.a,"big")}${logo(f.b,"big")}</div></div>`;
  if(!m||!m.first)return top+preMatch(f);
+ if(m.card)return cardScreen(m,f,top);
  if(m.walk){const r=compute(m);return top+`<div class="score"><div>${named(r.result)}</div></div>${canEdit(m)?btn("↶ This was a mistake: play the match","playAfterAll","light wide"):""}`+afterMatch(m,f,r,canEdit(m))}
  const s=compute(m),I=s.cur,edit=canEdit(m);
  let h=top+`<div class="score"><div>${esc(tname(I.team))}${I.sup?" · Super Over":""}</div><b>${s.total(I)}/${I.wk}</b> <span>${ovr(I.legal)} / ${s.maxOvers} ov</span><small> · all out at ${s.maxWk}</small>
@@ -1035,6 +1055,7 @@ function matchFigures(m){
  s.inns.slice(0,2).forEach(I=>{
   Object.values(I.bat).forEach(x=>{const q=get(x.n,I.team),out=x.out&&x.out!=="retired";q.r+=x.r;q.b+=x.b;q.f+=x.f;q.s+=x.s;if(out)q.outs++;q.hs=x.r;q.hsno=!out;q.batted=true;q.pts+=x.r+x.f+2*x.s+(x.r>=50?16:x.r>=30?8:0)-(out&&!x.r?2:0)});
   Object.values(I.bowl).forEach(x=>{const q=get(x.n,I.field);q.l+=x.l;q.rc+=x.r;q.w+=x.w;q.md+=x.m;q.best=[x.w,x.r];q.pts+=25*x.w+(x.w>=5?16:x.w>=3?8:0)+12*x.m+(x.l>=12&&x.r*6/x.l<6?10:0)});
+  if(m.card)Object.values(I.bat).forEach(x=>{const v={Caught:8,Stumped:12,"Run out":10}[x.how];if(v&&x.fielder){const q=get(x.fielder,I.field);q.ct++;q.pts+=v}});
   const ids=new Set(I.log.map(b=>b.id));
   m.events.forEach(e=>{if(!ids.has(e.id)||!e.out||!e.out.fielder)return;const v={Caught:8,Stumped:12,"Run out":10}[e.out.how];if(v){const q=get(e.out.fielder,I.field);q.ct++;q.pts+=v}})
  });
@@ -1224,7 +1245,7 @@ function moreScreen(){
  if(!AUTH)return homeScreen();
  return moreRow("links","🔗","Share links","Scoring, live score and fantasy",moreLink("Let a friend score","Opens the match; tap the share button there","friendScore")+moreLink("Live score","For anyone who wants to watch","liveShare")+moreLink("Fantasy league","Friends pick their team","fanShare",""))
  +moreRow("stream","📺","Live stream","PRISM overlay and stream screen",moreLink("Stream controls","Links and what the stream shows","go","stream")+moreLink("Sponsors","Sponsor screen","go","sponsors"))
- +moreRow("setup","🏏","Match setup","Fixtures, teams, umpires",moreLink("Fixtures","Times and order of matches","go","setup")+moreLink("Squads","Players in each team","go","squads")+umpireCard())
+ +moreRow("setup","🏏","Match setup","Fixtures, teams, umpires",(AUTH.guest?"":moreLink("Add a CricHeroes result","Upload the scorecard PDF","chOpen"))+moreLink("Fixtures","Times and order of matches","go","setup")+moreLink("Squads","Players in each team","go","squads")+umpireCard())
  +moreRow("info","🏆","Tournament","Table, awards and rules",moreLink("Points table","Wins, points and run rate","go","table")+moreLink("Awards","Best batters and bowlers","go","awards")+moreLink("Rules","How this tournament is played","go","rules"))
  +moreRow("org","🔑","Organiser","Friday / Tournament, checklist, backup",window.eclModeCard()+moreLink("Match day checklist","Things to do before and after","go","checklist")+controlCard()+`<div class="card"><h2>Backup and export</h2><div class="row">${btn("Download backup","exportData","light")}<label class="filebtn">Restore backup<input type="file" accept=".json" data-change="importData" data-args="[]" hidden></label></div>${btn("Download results (Excel / CSV)","csv","light wide")}</div>`)
  +`<div class="card mwho"><p class="muted">Logged in as ${esc((AUTH.email||"").split("@")[0])}</p>${btn("Log out","logout","light")}</div>`
@@ -1407,9 +1428,9 @@ async function loadFan(){
  try{const r=await fetch(FANDB+".json",{cache:"no-store"});if(!r.ok)throw 0;const d=await r.json()||{},was=JSON.stringify(FAN);FAN=d;fanErr=false;
 if(UI.view==="fan"&&was!==JSON.stringify(d)&&!typing())render()}catch(e){fanErr=true}
 }
-const firstBall=m=>{const e=m&&m.events&&m.events.find(x=>x.k==="ball");return e?e.at:0};
+const firstBall=m=>{if(m&&m.card)return m.card.cut;const e=m&&m.events&&m.events.find(x=>x.k==="ball");return e?e.at:0};
 /* only teams saved before the first ball count */
-function fanEntries(id){const cut=firstBall(DATA.m[id]);return Object.values(FAN[id]||{}).filter(e=>fzValid(e)&&(!cut||e.at<=cut+60000))}
+function fanEntries(id){const cut=(fixture(id)||{}).started||firstBall(DATA.m[id]);return Object.values(FAN[id]||{}).filter(e=>fzValid(e)&&(!cut||e.at<=cut+60000))}
 function fanRank(id){
  const m=DATA.m[id];if(!m||!m.first||!firstBall(m))return[];const st={};matchFigures(m).p.forEach(q=>st[norm(q.n)]=q.pts);
  return fanEntries(id).map(e=>({e,pts:list(e.p).reduce((t,n)=>t+(st[norm(n)]||0)*(norm(n)===norm(e.c)?2:norm(n)===norm(e.v)?1.5:1),0)})).sort((a,b)=>b.pts-a.pts)
@@ -1422,7 +1443,7 @@ function fanSides(f){const m=DATA.m[f.id];return[f.a,f.b].map(t=>({t,list:m&&m.s
 const newDraft=id=>({id,p:[],c:"",v:"",msg:"",edit:false});
 /* Fantasy has a list of matches, and a page for each match with its leaderboard */
 let FZ={id:"",make:false,see:""};
-const fanClosed=f=>!!firstBall(DATA.m[f.id])||isDone(f);
+const fanClosed=f=>!!f.started||!!firstBall(DATA.m[f.id])||isDone(f);
 const fanReady=f=>!!(f&&f.a&&f.b);
 function fanShow(o){FZ=Object.assign({id:"",make:false,see:""},o);draft=newDraft(FZ.id);render();window.scrollTo(0,0)}
 /* after a refresh the old history level is stale and would break the back button */
@@ -1568,6 +1589,219 @@ function tabs(){
 }
 function tab(v){if(v==="fan")FZ={id:"",make:false,see:""};if(["live","matches","stats"].includes(v)){location.href=LIVEPAGE+(pq?"?"+pq:"")+"#"+v;return}UI.menu="";if(!AUTH)history.replaceState(null,"","?tab="+v+(pq?"&"+pq:""));go(v);if(v==="fan")loadFan()}
 FNS.tab=tab;
+
+/* ---------- results from a CricHeroes "Summary Scorecard" PDF ---------- */
+const PDFJS="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/";
+let CH=null; /* the scorecard being checked before it is saved */
+
+function chScript(src){return new Promise((ok,no)=>{const s=document.createElement("script");s.src=src;s.onload=ok;s.onerror=()=>{s.remove();no(new Error("load"))};document.head.appendChild(s)})}
+/* every piece of text with where it sits: y runs down the whole document */
+async function chRead(buf){
+ if(!window.pdfjsLib){await chScript(PDFJS+"pdf.min.js");pdfjsLib.GlobalWorkerOptions.workerSrc=PDFJS+"pdf.worker.min.js"}
+ const doc=await pdfjsLib.getDocument({data:new Uint8Array(buf)}).promise,out=[];
+ for(let p=1;p<=doc.numPages;p++){
+  const page=await doc.getPage(p),h=page.getViewport({scale:1}).height,t=await page.getTextContent();
+  t.items.forEach(i=>{const s=i.str.trim(),fromBottom=i.transform[5];if(s&&fromBottom>40&&fromBottom<h-60)out.push({s,x:i.transform[4],y:p*10000+h-fromBottom})})
+ }
+ return out
+}
+function chRows(items){
+ const rows=[];items.slice().sort((a,b)=>a.y-b.y||a.x-b.x).forEach(i=>{const r=rows[rows.length-1];if(r&&i.y-r.y<=4)r.c.push(i);else rows.push({y:i.y,c:[i]})});
+ rows.forEach(r=>{r.c.sort((a,b)=>a.x-b.x);r.t=r.c.map(i=>i.s).join(" ")});
+ return rows
+}
+/* a table: each numbered line owns the text nearest to it, so a name that wraps stays with its row */
+function chTable(rows,head,end){
+ const cols=rows[head].c.map(i=>({k:i.s,x:i.x})),body=rows.slice(head+1,end).flatMap(r=>r.c);
+ const colOf=i=>{let k=cols[0].k;cols.forEach(c=>{if(i.x>=c.x-9)k=c.k});return k};
+ const anchors=body.filter(i=>colOf(i)==="No"&&/^\d+$/.test(i.s)),out=anchors.map(()=>({}));
+ body.slice().sort((a,b)=>a.y-b.y||a.x-b.x).forEach(i=>{
+  if(anchors.includes(i)||!anchors.length)return;
+  let n=0;anchors.forEach((a,k)=>{if(Math.abs(a.y-i.y)<Math.abs(anchors[n].y-i.y))n=k});
+  const k=colOf(i);out[n][k]=out[n][k]?out[n][k]+" "+i.s:i.s
+ });
+ return out
+}
+const chName=s=>String(s||"").replace(/\((?:\s*(?:RHB|LHB|c|wk|sub|c\s*&\s*wk)\s*)\)/gi,"").replace(/\s+/g," ").trim();
+const chNum=s=>{const v=parseInt(s,10);return isNaN(v)?0:v};
+const chBalls=o=>{const[a,b]=String(o||"0").split(".");return chNum(a)*6+chNum(b)};
+/* "c X b Y" and friends, turned into what this app writes */
+function chOut(s){
+ s=String(s||"").replace(/\s+/g," ").trim();let m;
+ if(!s||/^not out$/i.test(s))return{out:""};
+ if(/^retired hurt|^retired not out/i.test(s))return{out:"retired"};
+ if(m=s.match(/^(?:c ?& ?b|c and b) (.+)$/i))return{out:1,how:"Caught",fielder:chName(m[1]),bowler:chName(m[1])};
+ if(m=s.match(/^c (.+?) b (.+)$/i))return{out:1,how:"Caught",fielder:chName(m[1]),bowler:chName(m[2])};
+ if(m=s.match(/^st (.+?) b (.+)$/i))return{out:1,how:"Stumped",fielder:chName(m[1]),bowler:chName(m[2])};
+ if(m=s.match(/^run ?out ?(.*)$/i))return{out:1,how:"Run out",fielder:chName(m[1].replace(/^\(|\)$/g,"").split(/\s*\/\s*/)[0])};
+ if(m=s.match(/^lbw b (.+)$/i))return{out:1,how:"LBW",bowler:chName(m[1])};
+ if(m=s.match(/^hit ?wicket b (.+)$/i))return{out:1,how:"Hit wicket",bowler:chName(m[1])};
+ if(m=s.match(/^b (.+)$/i))return{out:1,how:"Bowled",bowler:chName(m[1])};
+ return{out:1,how:s}
+}
+function chParse(items){
+ const rows=chRows(items),find=(re,from)=>{for(let i=from||0;i<rows.length;i++)if(re.test(rows[i].t))return i;return-1};
+ const inns=[],warn=[];
+ const heads=[];rows.forEach((r,i)=>{const m=r.t.match(/^(.+?) (\d+)\/(\d+) \(([\d.]+) Ov\) \(\d\w\w Innings\)/);if(m)heads.push({i,team:m[1].trim(),runs:+m[2],wk:+m[3],legal:chBalls(m[4])})});
+ if(!heads.length)throw new Error("This does not look like a CricHeroes scorecard PDF.");
+ if(heads.length>2)warn.push("There is a Super Over. Only the first two innings are read, so check the result.");
+ heads.slice(0,2).forEach((h,n)=>{
+  const stop=heads[n+1]?heads[n+1].i:rows.length,at=re=>{const i=find(re,h.i);return i>=0&&i<stop?i:-1};
+  const bh=at(/^No Batsman /),ex=at(/^Extras:/),wh=at(/^No Bowler /),tb=at(/^To Bat:/),fw=at(/^Fall of Wickets/);
+  if(bh<0||ex<0||wh<0)throw new Error("The batting or bowling table could not be read.");
+  const bat=chTable(rows,bh,ex).map(c=>Object.assign({n:chName(c.Batsman),r:chNum(c.R),b:chNum(c.B),f:chNum(c["4s"]),s:chNum(c["6s"])},chOut(c.Status)));
+  let end=stop;[tb,fw].forEach(i=>{if(i>wh&&i<end)end=i});
+  const bowl=chTable(rows,wh,end).map(c=>({n:chName(c.Bowler),l:chBalls(c.O),m:chNum(c.M),r:chNum(c.R),w:chNum(c.W),wd:chNum(c.WD),nb:chNum(c.NB)}));
+  const get=re=>{const m=rows[ex].t.match(re);return m?+m[1]:0};
+  const e={wd:get(/\bwd (\d+)/i),nb:get(/\bnb (\d+)/i),b:get(/[(,] ?b (\d+)/i),lb:get(/\blb (\d+)/i),p:get(/[(,] ?p(?:en)? (\d+)/i)};
+  const total=chNum((rows[ex].t.match(/\)\s*(\d+)/)||[])[1]);
+  const fow=fw<0?[]:[...rows.slice(fw+1,stop).map(r=>r.t).join(" ").matchAll(/(\d+)-(\d+) \((.+?), ([\d.]+) ov\)/g)].map(m=>({r:+m[1],n:+m[2],who:chName(m[3]),ov:m[4]}));
+  const sum=bat.reduce((t,b)=>t+b.r,0)+total,outs=bat.filter(b=>b.out===1).length,balls=bowl.reduce((t,b)=>t+b.l,0);
+  if(sum!==h.runs)warn.push(h.team+": batters and extras add up to "+sum+", but the total is "+h.runs+".");
+  if(outs!==h.wk)warn.push(h.team+": "+outs+" batters are out, but the score says "+h.wk+" wickets.");
+  if(balls!==h.legal)warn.push(h.team+": the bowlers' overs do not add up to the innings.");
+  inns.push({team:h.team,runs:h.runs,wk:h.wk,legal:h.legal,ex:e,bat,bowl,fow})
+ });
+ if(inns.length<2)warn.push("Only one innings was found. Is the match finished?");
+ const squads={};
+ const sq=find(/^Playing Squad/);
+ if(sq>=0){
+  const names=rows[sq+1].c,mid=names.length>1?names[1].x-90:300;
+  names.forEach(x=>squads[x.s]=[]);
+  for(let i=sq+2;i<rows.length&&!heads.some(h=>h.i===i);i++)rows[i].c.filter(c=>!/^\d+$/.test(c.s)).forEach(c=>{const t=names[c.x<mid?0:names.length-1];if(t)squads[t.s].push(chName(c.s))})
+ }
+ let toss=null,result="";
+ const label=re=>{for(const r of rows){const i=r.c.findIndex(c=>re.test(c.s)&&c.x>250);if(i>=0)return{r,x:r.c[i].x}}return null};
+ const beside=l=>l?items.filter(i=>i.x>l.x+20&&Math.abs(i.y-l.r.y)<=9).sort((a,b)=>a.y-b.y||a.x-b.x).map(i=>i.s).join(" "):"";
+ const tm=beside(label(/^Toss$/)).match(/^(.+?) opt to (bat|field|bowl)/i);
+ if(tm)toss={won:tm[1].trim(),choice:/bat/i.test(tm[2])?"bat":"bowl"};
+ result=beside(label(/^Result$/)).trim();
+ /* CricHeroes writes one player as "Raj Singh" in one table and "RAJ SINGH" in another */
+ const spelt={},same=n=>n?spelt[chKey(n)]||(spelt[chKey(n)]=n):n;
+ Object.values(squads).forEach(l=>l.forEach((n,i)=>l[i]=same(n)));
+ inns.forEach(I=>{I.bat.forEach(b=>{b.n=same(b.n);b.fielder=same(b.fielder);b.bowler=same(b.bowler)});I.bowl.forEach(b=>b.n=same(b.n));I.fow.forEach(w=>w.who=same(w.who))});
+ return{inns,squads,toss,result,warn}
+}
+
+/* ---------- matching CricHeroes names to the teams and players here ---------- */
+const chKey=s=>String(s||"").toLowerCase().replace(/[^a-z0-9]/g,"");
+const chTeam=n=>(S().teams.find(t=>chKey(t.name)===chKey(n))||{}).id||"";
+function chGuess(name,players){
+ const exact=players.find(p=>chKey(p)===chKey(name));if(exact)return exact;
+ const w=s=>String(s).toLowerCase().split(/\s+/).filter(Boolean),a=w(name);
+ const near=players.filter(p=>{const b=w(p);return a[0]===b[0]&&(a.length===1||b.length===1||a[a.length-1]===b[b.length-1])});
+ return near.length===1?near[0]:""
+}
+/* every CricHeroes name, under the side the player belongs to (0 = batted first) */
+function chPeople(d){
+ const out=[new Set,new Set],add=(s,n)=>{if(n)out[s].add(n)};
+ Object.keys(d.squads).forEach(t=>{const s=d.inns.findIndex(I=>chKey(I.team)===chKey(t));if(s>=0)d.squads[t].forEach(n=>add(s,n))});
+ d.inns.forEach((I,i)=>{const f=1-i;I.bat.forEach(b=>{add(i,b.n);add(f,b.fielder);add(f,b.bowler)});I.bowl.forEach(b=>add(f,b.n))});
+ return out.map(s=>[...s])
+}
+const chFixtures=ids=>fixtures().filter(f=>ids.includes(f.a)&&ids.includes(f.b)&&f.a!==f.b);
+function chSetup(d){
+ const ids=d.inns.map(I=>chTeam(I.team));if(ids.length===1)ids.push("");
+ CH={d,ids,fix:"",map:[{},{}],overs:0,msg:""};chPickFixture()
+}
+function chPickFixture(){
+ const list=chFixtures(CH.ids),open=list.find(f=>!DATA.m[f.id])||list[0];
+ if(!list.some(f=>f.id===CH.fix))CH.fix=open?open.id:"";
+ const f=CH.fix&&fixture(CH.fix);
+ if(f&&!CH.overs)CH.overs=f.stage==="final"?6:5;
+ chPeople(CH.d).forEach((names,s)=>{const ps=CH.ids[s]?team(CH.ids[s]).players:[];names.forEach(n=>{if(CH.map[s][n]===undefined)CH.map[s][n]=chGuess(n,ps)})})
+}
+function chOpen(){CH=null;go("import")}
+async function chFile(input){
+ const f=input.files&&input.files[0];if(!f)return;
+ UI.chBusy=true;render();
+ try{const d=chParse(await chRead(await f.arrayBuffer()));chSetup(d)}
+ catch(e){CH={err:e.message==="load"?"The PDF reader could not load. Check the internet and try again.":/scorecard|table/.test(e.message)?e.message:"This file could not be read. Use the Summary Scorecard PDF from CricHeroes."}}
+ UI.chBusy=false;render();window.scrollTo(0,0)
+}
+function chSet(k,i,el){
+ const v=el.value;
+ if(k==="team"){CH.ids[i]=v;CH.map=[{},{}];chPickFixture()}
+ else if(k==="fix"){CH.fix=v;CH.overs=0;chPickFixture()}
+ else if(k==="overs")CH.overs=+v||0;
+ else CH.map[+k][i]=v;
+ render()
+}
+function chCard(){
+ const d=CH.d,who=(s,n)=>n?(CH.map[s][n]||n):"";
+ const inns=d.inns.map((I,i)=>{const f=1-i;return{team:CH.ids[i],runs:I.runs,wk:I.wk,legal:I.legal,ex:I.ex,
+  bat:I.bat.map(b=>({n:who(i,b.n),r:b.r,b:b.b,f:b.f,s:b.s,out:b.out===1?b.how+(b.fielder?" ("+who(f,b.fielder)+")":"")+(b.how==="Run out"?"":b.bowler?" b "+who(f,b.bowler):""):b.out,how:b.out===1?b.how:"",fielder:who(f,b.fielder),bowler:who(f,b.bowler)})),
+  bowl:I.bowl.map(b=>Object.assign({},b,{n:who(f,b.n)})),fow:I.fow.map(w=>Object.assign({},w,{who:who(i,w.who)}))}});
+ let result=d.result,winner="",tied=/\btied?\b/i.test(d.result),abandoned=/abandon|no result/i.test(d.result);
+ d.inns.forEach((I,i)=>{if(chKey(result).startsWith(chKey(I.team))&&/ won /i.test(result)){winner=CH.ids[i];result="{"+CH.ids[i]+"} "+result.slice(result.toLowerCase().indexOf(" won ")+1)}});
+ if(!winner&&!tied&&!abandoned){const[a,b]=inns;if(a.runs!==b.runs){const w=a.runs>b.runs?a:b;winner=w.team;result="{"+w.team+"} won"}else{tied=true;result="Match tied"}}
+ return{inns,result:result||"Match tied",winner,tied,abandoned}
+}
+function chProblem(){
+ const f=CH.fix&&fixture(CH.fix),d=CH.d;
+ if(d.inns.length<2)return"Both innings are needed.";
+ if(!CH.ids[0]||!CH.ids[1]||CH.ids[0]===CH.ids[1])return"Choose which team is which.";
+ if(!f)return"There is no fixture for these two teams. Add it under Fixtures first.";
+ if(!CH.overs||d.inns.some(I=>I.legal>CH.overs*6))return"Check the overs a side.";
+ for(const s of[0,1]){const seen={};for(const n in CH.map[s]){const p=CH.map[s][n];if(!p)continue;if(seen[p])return"Both “"+seen[p]+"” and “"+n+"” are set to "+p+". Change one.";seen[p]=n}}
+ return""
+}
+function chSave(){
+ const why=CH&&chProblem();if(!AUTH||AUTH.guest||why){toast(why||"Log in first.",true);return}
+ const f=fixture(CH.fix),old=DATA.m[f.id],d=CH.d;
+ if(!confirm(old?"Match "+f.no+" already has a result or score. Replace it with this PDF?":d.warn.length?"Some numbers in this PDF do not add up. Save it anyway?":"Save this result for Match "+f.no+"?"))return;
+ const card=chCard(),squads={},side={};
+ CH.ids.forEach((t,s)=>{side[t]=s;const names=new Set(card.inns[s].bat.map(b=>b.n).concat(card.inns[1-s].bowl.map(b=>b.n)));Object.keys(d.squads).forEach(k=>{if(chKey(k)===chKey(d.inns[s].team))d.squads[k].forEach(n=>names.add(CH.map[s][n]||n))});squads[t]=[...names]});
+ const won=d.toss&&CH.ids[d.inns.findIndex(I=>chKey(I.team)===chKey(d.toss.won))]||CH.ids[0];
+ /* when play began, for closing fantasy entries */
+ card.cut=f.started||Math.min(planAt(S().date,f.time||"18:15"),Date.now());
+ const m={id:f.id,a:f.a,b:f.b,stage:f.stage,overs:CH.overs,doubleFirst:false,squads,fieldOnly:{},temp:{},toss:{won,choice:d.toss?d.toss.choice:won===CH.ids[0]?"bat":"bowl"},first:CH.ids[0],events:[],card,startedAt:Date.now(),endedAt:Date.now(),rev:old&&old.rev||0};
+ m.owner=DEVICE;DATA.m[f.id]=m;UI.id=f.id;CH=null;touch(m);go("match");toast("Result saved. Points table and stats are updated.")
+}
+/* takes an uploaded result off again, here and online */
+async function chRemove(id){
+ if(!AUTH||AUTH.guest||!confirm("Remove this uploaded result? The points table and stats will go back."))return;
+ try{await put("/m/"+id,null);await put("/head/rev/"+id,null)}catch(e){toast("Could not remove it. Check the internet and try again.",true);return}
+ delete DATA.m[id];const f=fixture(id);if(f&&f.started){delete f.started;setupChanged()}
+ store();render();toast("Result removed.")
+}
+/* the organiser says play has begun, so nobody can join fantasy while watching the score */
+function chStarted(id){
+ const f=fixture(id);if(!f||!AUTH||AUTH.guest)return;
+ if(f.started){if(!confirm("Open fantasy entries for this match again?"))return;delete f.started}
+ else{if(!confirm("Has this match started? Nobody can join or change a fantasy team after this."))return;f.started=Date.now()}
+ setupChanged();render()
+}
+function importScreen(){
+ const file=`<div class="card"><h2>Choose the PDF</h2><p class="muted">In CricHeroes, open the finished match and download the <b>Summary Scorecard</b> PDF.</p><input type="file" accept="application/pdf,.pdf" data-change="chFile" data-args="[]" aria-label="Scorecard PDF"></div>`;
+ if(!AUTH||AUTH.guest)return page("Add a result",'<div class="card">Log in to add a result.</div>');
+ if(UI.chBusy)return page("Add a result from CricHeroes",'<div class="card">Reading the PDF…</div>');
+ if(!CH||CH.err)return page("Add a result from CricHeroes",(CH?`<div class="warnbox">${esc(CH.err)}</div>`:"")+file);
+ const d=CH.d,opt=(list,cur,none)=>(none?`<option value="">${none}</option>`:"")+list.map(([v,t])=>`<option value="${esc(v)}" ${v===cur?"selected":""}>${esc(t)}</option>`).join("");
+ const pick=(label,cur,list,none,k,i)=>`<p><label>${label}<br><select data-change="chSet" data-args="${esc(JSON.stringify([k,i]))}" style="width:100%">${opt(list,cur,none)}</select></label></p>`;
+ const teams=S().teams.map(t=>[t.id,t.name]),people=chPeople(d),why=chProblem();
+ let h=d.warn.length?`<div class="warnbox"><b>Please check</b>${d.warn.map(w=>`<p>${esc(w)}</p>`).join("")}</div>`:"";
+ h+=`<div class="card"><h2>Is this right?</h2>${d.inns.map((I,i)=>`<p><b>${esc(I.team)} ${I.runs}/${I.wk}</b> (${ovr(I.legal)} ov)</p>`).join("")}<p>${esc(d.result||"No result line found")}</p>
+ ${d.inns.map((I,i)=>pick("“"+esc(I.team)+"” is",CH.ids[i],teams,"Choose a team","team",i)).join("")}
+ ${pick("Fixture",CH.fix,chFixtures(CH.ids).map(f=>[f.id,"Match "+f.no+" · "+STAGE[f.stage]+(DATA.m[f.id]?" (already has a result)":"")]),"","fix",0)}
+ <p><label>Overs a side <input type="number" inputmode="numeric" min="1" value="${CH.overs||""}" data-change="chSet" data-args='["overs",0]' style="width:80px"></label></p></div>`;
+ [0,1].forEach(s=>{
+  if(!CH.ids[s])return;const ps=team(CH.ids[s]).players.map(p=>[p,p]),lost=people[s].filter(n=>!CH.map[s][n]),found=people[s].filter(n=>CH.map[s][n]);
+  h+=`<div class="card"><h3>${esc(tname(CH.ids[s]))} players</h3>${lost.length?'<p class="muted">These names were not found in the squad. Choose the player, or leave as new.</p>':'<p class="muted">All names matched.</p>'}${lost.map(n=>pick(esc(n),"",ps,"New player: "+esc(n),String(s),n)).join("")}
+  ${found.length?`<details><summary>${found.length} matched · tap to check</summary>${found.map(n=>pick(esc(n),CH.map[s][n],ps,"New player: "+esc(n),String(s),n)).join("")}</details>`:""}</div>`
+ });
+ h+=why?`<div class="warnbox">${esc(why)}</div>`:btn("✅ Save this result","chSave","gold wide big");
+ return page("Add a result from CricHeroes",h+btn("Choose a different PDF","chOpen","light wide"))
+}
+/* a match that came from a PDF has a scorecard but no ball-by-ball */
+function cardScreen(m,f,top){
+ const s=compute(m),edit=!!AUTH&&!AUTH.guest;
+ return top+`<div class="score"><div>${named(s.result)}</div>${s.inns.map(I=>`<div>${esc(tname(I.team))} <b>${I.runs}/${I.wk}</b> (${ovr(I.legal)} ov)</div>`).join("")}<small>From the CricHeroes scorecard</small></div>`
+  +afterMatch(m,f,s,edit)+s.inns.map(I=>card(m,s,I)).join("")
+  +(edit?btn("📄 Upload this scorecard again","chOpen","light wide")+btn("Remove this result","chRemove","light wide",f.id):"")
+}
+VIEWS.import=importScreen;
+Object.assign(FNS,{chOpen,chFile,chSet,chSave,chRemove,chStarted});
 
 /* ---------- broadcast: one page for the stream, 1920 x 1080, reads only what is saved online ---------- */
 const seenBalls=new Set();let firstPaint=true,lastHtml="",fx=[],fxBusy=false,cardKey="",doneAt={};
@@ -1809,7 +2043,7 @@ function keypad(m,f,s){
 const _match=matchScreen;
 matchScreen=function(){
  const f=fixture(UI.id),m=f&&DATA.m[f.id];
- if(f&&m&&m.first&&!m.walk&&!m.locked&&canEdit(m)&&!UI.menu){const s=compute(m);if(!s.over)return keypad(m,f,s)}
+ if(f&&m&&m.first&&!m.card&&!m.walk&&!m.locked&&canEdit(m)&&!UI.menu){const s=compute(m);if(!s.over)return keypad(m,f,s)}
  let h=_match();
  /* before the toss, or after it, the link can still be handed to someone */
  if(f&&AUTH&&!isGuest()&&!UI.menu&&(!m||!m.first||canEdit(m)&&!(compute(m).over)))h+=btn("🔗 Let someone else score this match","kpShare","light wide");
